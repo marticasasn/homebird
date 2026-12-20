@@ -54,8 +54,9 @@ def _answer(data):
 
 
 class OpenAI(Provider):
-    def __init__(self, options=None, name="openai"):
+    def __init__(self, options=None, name="openai", keys=None):
         opts = options or {}
+        self.keys = keys or {}
         base, model = PROFILES[name]
         self.name = name
         self.url = opts.get("base_url", base).rstrip("/") + "/chat/completions"
@@ -64,9 +65,9 @@ class OpenAI(Provider):
         self.timeout = opts.get("timeout", 30)
 
     def run(self, prompt, model=""):
-        key = os.getenv(self.key_env)
+        key = os.getenv(self.key_env) or self.keys.get(self.key_env, "")
         if not key:
-            raise ProviderError(f"{self.name}: API key missing from the environment")
+            raise ProviderError(f"{self.name}: API key missing (environment or keys.json)")
         body = {"model": model or self.model, "messages": [{"role": "user", "content": prompt}]}
         try:
             url = urlsplit(self.url)

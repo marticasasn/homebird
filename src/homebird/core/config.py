@@ -1,15 +1,18 @@
 """Configuration: an optional TOML file plus environment variables.
 
-Secrets live only in the environment (see .env.example). The TOML file holds
+Secrets live in the environment or keys.json. The TOML file holds
 everything else: the model router table, quiet hours, feeds, calendars.
 """
 import os
 import tomllib
 from dataclasses import dataclass, field
 
+from . import paths
+
+
 @dataclass
 class Config:
-    token: str = ""
+    token: str = field(default="", repr=False)
     allowed_users: list = field(default_factory=list)
     db_path: str = "homebird.db"
     workdir: str = "workdir"
@@ -25,6 +28,7 @@ class Config:
     providers: dict = field(default_factory=dict)  # per-provider options
     skills: list = field(default_factory=lambda: ["reminders"])
     skill_options: dict = field(default_factory=dict)
+    provider_keys: dict = field(default_factory=dict, repr=False)
 
 
 def parse_users(raw):
@@ -39,16 +43,22 @@ def parse_users(raw):
 
 def load(env=None, path=None):
     env = os.environ if env is None else env
-    path = path or env.get("HOMEBIRD_CONFIG") or "config.toml"
+    default_path, root = paths.defaults(env)
+    path = path or default_path
     data = {}
     if os.path.exists(path):
         with open(path, "rb") as fh:
             data = tomllib.load(fh)
     cfg = Config()
-    cfg.token = env.get("HOMEBIRD_TELEGRAM_TOKEN", "")
+    keys = paths.read_keys(env)
+    token = "HOMEBIRD_TELEGRAM_TOKEN"
+    cfg.token = env.get(token) or keys.get(token, "")
+    names = keys.keys() | env.keys()
+    cfg.provider_keys = {k: env.get(k) or keys.get(k, "") for k in names
+                         if k.endswith("_API_KEY") or k == "CLAUDE_CODE_OAUTH_TOKEN"}
     cfg.allowed_users = parse_users(env.get("HOMEBIRD_ALLOWED_USERS", ""))
-    cfg.db_path = env.get("HOMEBIRD_DB") or data.get("db_path", cfg.db_path)
-    cfg.workdir = env.get("HOMEBIRD_WORKDIR") or data.get("workdir", cfg.workdir)
+    cfg.db_path = env.get("HOMEBIRD_DB") or data.get("db_path", str(root / cfg.db_path))
+    cfg.workdir = env.get("HOMEBIRD_WORKDIR") or data.get("workdir", str(root / cfg.workdir))
     for key in ("timezone", "quiet_hours", "daily_limit", "approval_ttl", "skills",
                 "budget_calls", "budget_usd", "usd_per_mtok", "memory_dir"):
         if key in data:

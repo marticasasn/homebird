@@ -1,4 +1,6 @@
 import sqlite3
+import tempfile
+from pathlib import Path
 import unittest
 
 from homebird.channels.base import Inbound
@@ -195,8 +197,9 @@ class AppTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_empty_env_values_keep_defaults(self):
-        cfg = config.load({"HOMEBIRD_DB": "", "HOMEBIRD_CONFIG": ""})
-        self.assertEqual(cfg.db_path, "homebird.db")
+        with tempfile.TemporaryDirectory() as root:
+            cfg = config.load({"HOMEBIRD_HOME": root, "HOMEBIRD_DB": "", "HOMEBIRD_CONFIG": ""})
+            self.assertEqual(Path(cfg.db_path), Path(root) / "homebird.db")
         self.assertEqual(cfg.allowed_users, [])
 
 

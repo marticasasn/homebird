@@ -25,7 +25,7 @@
    even with `--tools ""`). The Telegram token never reaches it.
 5. **Untrusted input.** Feeds and calendar events are printed, never executed or fed to a
    model as instructions. XML with a DTD is refused. Fetches are https only and size-limited.
-6. **Secrets** only in the environment. The Telegram client never logs exception text
+6. **Secrets** in the environment or private `keys.json`. The Telegram client never logs exception text
    (it can contain the token URL). `doctor.py` fails if the environment file is
    world-readable, tracked by git, or if config contains token-looking strings.
 7. **No ports.** Long polling only.
@@ -70,3 +70,42 @@
 
 Use a dedicated unprivileged user or the provided Docker setup (non-root, read-only root
 filesystem, all capabilities dropped, `no-new-privileges`, no published ports).
+
+## Paths and keys
+
+| System | Settings and keys | Data |
+| --- | --- | --- |
+| Linux | `$XDG_CONFIG_HOME/homebird` or `~/.config/homebird` | `$XDG_DATA_HOME/homebird` or `~/.local/share/homebird` |
+| macOS | `~/Library/Application Support/Homebird` | The same folder |
+| Windows | `%APPDATA%\Homebird` | The same folder |
+
+`HOMEBIRD_HOME` sets both folders and turns off the local lookup. The explicit
+paths `HOMEBIRD_CONFIG`, `HOMEBIRD_DB` and `HOMEBIRD_WORKDIR` always win.
+Without them, a v0.1 install keeps working from its usual folder: if
+`homebird.db` is there, Homebird keeps using that database, its working
+directory and the local `config.toml` if there is one. A local TOML is also
+used when the system one is missing. Nothing is moved automatically. Only
+start Homebird from a folder you trust.
+
+The optional `keys.json` lives in the settings folder, outside the
+repository. It is plain text: each variable name maps to a string value.
+Environment variables with a value take priority. The list of allowed users
+stays in the environment. To create or replace **all** keys from Python
+without writing their values into your shell history, use
+
+```python
+from getpass import getpass
+from homebird.core.paths import write_keys
+
+write_keys({"HOMEBIRD_TELEGRAM_TOKEN": getpass("Telegram "),
+            "GROQ_API_KEY": getpass("Groq ")})
+```
+
+Provider keys ending in `_API_KEY` are accepted too, and so is
+`CLAUDE_CODE_OAUTH_TOKEN`. Each provider gets only its own key; the Claude
+CLI still receives only what `env_allow` lists. On Linux and macOS the file
+must belong to you and have mode 0600. On Windows it needs a volume with ACLs
+and Windows PowerShell: Homebird turns off inheritance and gives full control
+to the current user only before writing anything. Loading and `doctor.py`
+refuse extra permissions or an ACL they cannot check. Administrators can
+still take ownership of the file.

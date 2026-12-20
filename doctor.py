@@ -12,6 +12,11 @@ import stat
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
+from homebird.core import paths
 
 SECRET_RE = re.compile(r"\d{8,10}:[A-Za-z0-9_-]{30,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}")
 
@@ -42,14 +47,16 @@ def tracked_by_git(path):
     return done.returncode == 0
 
 
-def check(env_path=".env", config_path="config.toml", environ=None, is_root=None):
+def check(env_path=".env", config_path=None, environ=None, is_root=None):
     """Returns a list of (level, message); level is OK, WARN or FAIL."""
     environ = os.environ if environ is None else environ
-    is_root = (os.geteuid() == 0) if is_root is None else is_root
+    is_root = (hasattr(os, "geteuid") and os.geteuid() == 0) if is_root is None else is_root
     out = []
     if os.path.exists(env_path):
         env = read_env(env_path)
-        if loose_mode(env_path):
+        if os.name == "nt":
+            out.append(("WARN", "Check .env access in Windows Security properties"))
+        elif loose_mode(env_path):
             out.append(("FAIL", f"{env_path} is readable by others. Fix: chmod 600 {env_path}"))
         else:
             out.append(("OK", f"{env_path} permissions are private"))
@@ -60,7 +67,24 @@ def check(env_path=".env", config_path="config.toml", environ=None, is_root=None
         env = {k: v for k, v in environ.items() if k.startswith("HOMEBIRD_")}
         out.append(("WARN", f"{env_path} not found; using the process environment"))
 
-    if not env.get("HOMEBIRD_TELEGRAM_TOKEN"):
+    env = {**env, **environ}
+    default_config, data_dir = paths.defaults(env)
+    config_path = config_path or default_config
+    keyfile = paths.keys_path(env)
+    keys = {}
+    try:
+        if keyfile.exists() or keyfile.is_symlink():
+            resolved = keyfile.resolve()
+            if (resolved.is_relative_to(ROOT) or keyfile.absolute().is_relative_to(ROOT)
+                    or any((p / ".git").exists() for p in resolved.parents)):
+                out.append(("FAIL", "Move keys.json outside the repository"))
+            keys = paths.read_keys(env)
+            out.append(("OK", "keys.json permissions are private"))
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        out.append(("FAIL", "Cannot verify keys.json access"))
+    except ValueError as exc:
+        out.append(("FAIL", str(exc)))
+    if not (env.get("HOMEBIRD_TELEGRAM_TOKEN") or keys.get("HOMEBIRD_TELEGRAM_TOKEN")):
         out.append(("WARN", "HOMEBIRD_TELEGRAM_TOKEN is not set"))
     if not [u for u in env.get("HOMEBIRD_ALLOWED_USERS", "").split(",") if u.strip()]:
         out.append(("WARN", "HOMEBIRD_ALLOWED_USERS is empty: the bot will answer nobody "
@@ -68,12 +92,13 @@ def check(env_path=".env", config_path="config.toml", environ=None, is_root=None
     else:
         out.append(("OK", "allowlist is set"))
 
+    data = {}
     if os.path.exists(config_path):
         with open(config_path, "rb") as fh:
             raw = fh.read().decode("utf-8", "replace")
         if SECRET_RE.search(raw):
             out.append(("FAIL", f"{config_path} contains something that looks like a secret. "
-                                "Secrets belong only in the environment file"))
+                                "Use the environment or keys.json"))
         data = tomllib.loads(raw)
         providers = data.get("providers", {})
         host = providers.get("ollama", {}).get("host", "")
@@ -92,8 +117,8 @@ def check(env_path=".env", config_path="config.toml", environ=None, is_root=None
         out.append(("FAIL", "running as root. Use a dedicated unprivileged user or Docker"))
     else:
         out.append(("OK", "not running as root"))
-    db = environ.get("HOMEBIRD_DB", "homebird.db")
-    if os.path.exists(db) and loose_mode(db):
+    db = env.get("HOMEBIRD_DB") or data.get("db_path", data_dir / "homebird.db")
+    if os.name != "nt" and os.path.exists(db) and loose_mode(db):
         out.append(("WARN", f"{db} is readable by others. Fix: chmod 600 {db}"))
     if not shutil.which("claude"):
         out.append(("WARN", "no 'claude' CLI on PATH; fine if you use ollama"))
@@ -103,7 +128,7 @@ def check(env_path=".env", config_path="config.toml", environ=None, is_root=None
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--env", default=".env")
-    ap.add_argument("--config", default="config.toml")
+    ap.add_argument("--config")
     args = ap.parse_args(argv)
     results = check(args.env, args.config)
     for level, msg in results:

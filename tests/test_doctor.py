@@ -13,7 +13,7 @@ class DoctorTests(unittest.TestCase):
         self.cfg = os.path.join(self.tmp.name, "config.toml")
 
     def results(self, root=False):
-        return doctor.check(self.envfile, self.cfg, environ={}, is_root=root)
+        return doctor.check(self.envfile, self.cfg, environ={"HOMEBIRD_HOME": self.tmp.name}, is_root=root)
 
     def write(self, path, text, mode=0o600):
         with open(path, "w") as fh:

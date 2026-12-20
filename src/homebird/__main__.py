@@ -1,6 +1,7 @@
 """python -m homebird: wire the pieces and run."""
 import logging
 import sys
+from pathlib import Path
 
 from . import providers
 from .channels.telegram import Telegram
@@ -13,6 +14,7 @@ def main():
     cfg = config.load()
     if not cfg.token:
         sys.exit("HOMEBIRD_TELEGRAM_TOKEN is not set (see .env.example).")
+    Path(cfg.db_path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     app = App(cfg, Telegram(cfg.token), providers.build(cfg),
               skills.load(cfg.skills), db.connect(cfg.db_path), fetch=skills.http_fetch)
     try:
