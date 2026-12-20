@@ -144,17 +144,21 @@ def parse_fast(text):
     return spec
 
 
-def latest_occurrence(schedule, now, tz):
-    """Most recent clock time (epoch) at or before now that the schedule names."""
+def next_occurrence(schedule, seen, tz):
+    """First slot after the last processed time, and interval in seconds if fixed."""
     kind, day, h, mi = parse_schedule(schedule)
-    zone, t = ZoneInfo(tz), datetime.fromtimestamp(now, ZoneInfo(tz))
-    for back in range(8):
-        d = (t - timedelta(days=back)).date()
+    if kind == "every":
+        interval = day * 3600
+        return seen + interval, interval
+    zone = ZoneInfo(tz)
+    start = datetime.fromtimestamp(seen, zone).date()
+    for ahead in range(8):
+        d = start + timedelta(days=ahead)
         if kind == "weekdays" and d.weekday() > 4 or kind == "weekly" and d.weekday() != day:
             continue
-        occ = datetime(d.year, d.month, d.day, h, mi, tzinfo=zone)
-        if occ <= t:
-            return int(occ.timestamp())
+        slot = int(datetime(d.year, d.month, d.day, h, mi, tzinfo=zone).timestamp())
+        if slot > seen:
+            return slot, None
 
 
 class Tasks:
@@ -190,23 +194,22 @@ class Tasks:
         self.db.commit()
 
     def due(self, tz):
-        """Active tasks to run now. Each is marked run first, so a crash never repeats it.
-        A slot missed by more than two hours (machine was off) is skipped, not replayed."""
-        now, out = self.clock(), []
+        """Claim runnable tasks and report the first skipped slot per overdue task."""
+        now, ready, missed = self.clock(), [], []
         for t in self.all():
             if t["status"] != "active":
                 continue
-            seen = t["last_run"] or t["created"]
-            kind, n, _, _ = parse_schedule(t["schedule"])
-            if kind == "every":
-                slot = seen + n * 3600
-                run = slot <= now
+            seen = t["created"] if t["last_run"] is None else t["last_run"]
+            slot, interval = next_occurrence(t["schedule"], seen, tz)
+            if slot > now:
+                continue
+            processed = now
+            if now - slot > GRACE:
+                missed.append((t, slot))
+                if interval:  # Keep the original cadence across downtime.
+                    processed -= (now - slot) % interval
             else:
-                slot = latest_occurrence(t["schedule"], now, tz)
-                run = slot > seen
-            if run:
-                self.db.execute("UPDATE tasks SET last_run=? WHERE id=?", (now, t["id"]))
-                if now - slot <= GRACE:
-                    out.append(t)
+                ready.append(t)
+            self.db.execute("UPDATE tasks SET last_run=? WHERE id=?", (processed, t["id"]))
         self.db.commit()
-        return out
+        return ready, missed

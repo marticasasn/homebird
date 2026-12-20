@@ -329,7 +329,7 @@ class SchedulerTests(Env):
         self.clock.t = int(datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=ZoneInfo("UTC")).timestamp())
 
     def test_runs_once_at_its_time_not_before(self):
-        self.at("08:00")
+        self.at("08:55")
         self.add({"schedule": "daily 09:00"})
         self.app.step()
         self.assertEqual(self.chan.sent, [])
@@ -341,7 +341,7 @@ class SchedulerTests(Env):
         self.app.step()
         self.assertEqual(len(self.chan.sent), 2)
 
-    def test_weekly_skips_other_days_and_late_slots_are_dropped(self):
+    def test_weekly_skips_other_days_and_late_slots_are_reported(self):
         self.at("07:00")
         self.add({"schedule": "weekly mon 09:00"})
         self.add({"schedule": "weekdays 08:00"})
@@ -352,7 +352,63 @@ class SchedulerTests(Env):
         self.add({"schedule": "daily 12:00"})
         self.at("20:01", "2027-01-16")
         self.app.step()
+        self.assertEqual(len(self.chan.sent), 2)
+        text = self.chan.sent[-1][1]
+        self.assertIn("#3 2027-01-16 12:00 Send the report", text)
+        self.assertNotIn("Reminder:", text)
+
+    def test_gap_thresholds_across_scheduler_restart(self):
+        self.app.step()
+        self.clock.t += 600
+        self.app.step()
+        self.assertEqual(self.chan.sent, [])
+        scheduler = self.app.scheduler
+        self.app.scheduler = type(scheduler)(self.app.tasks, self.app.budget, self.app.notifier,
+                                             scheduler.tz, scheduler.ask, scheduler.run_job)
+        for seconds in (601, 86400, 86401):
+            self.clock.t += seconds
+            self.app.step()
+            self.app.step()
+        self.assertEqual(len(self.chan.sent), 3)
+        for i, (_, text, _) in enumerate(self.chan.sent):
+            self.assertIn("Scheduler paused", text)
+            self.assertEqual("Telegram" in text, i == 2)
+
+    def test_missed_tasks_wait_for_morning_and_keep_their_schedule(self):
+        self.app.cfg.timezone = self.app.notifier.tz = "Europe/Madrid"
+        self.app.notifier.quiet = "23:00-08:00"
+        self.at("18:00")
+        self.add({"schedule": "every 2h", "type": "llm", "use_llm": True})
+        self.add({"schedule": "daily 23:00", "type": "skill", "skill": "news", "instructions": ""})
+        self.app.scheduler.run_job = lambda name: self.fail("unexpected job")
+        self.app.step()
+        self.at("06:55", "2027-01-17")
+        self.app.step()
+        self.assertEqual(self.chan.sent, [])
+        self.at("07:00", "2027-01-17")
+        self.app.step()
+        self.app.step()
         self.assertEqual(len(self.chan.sent), 1)
+        text = self.chan.sent[0][1]
+        self.assertIn("Telegram", text)
+        self.assertIn("#1 2027-01-15 21:00 Send the report", text)
+        self.assertIn("#2 2027-01-15 23:00 news", text)
+        self.assertNotIn("failed", text)
+        self.assertEqual(self.prov.calls, [])
+        self.at("08:00", "2027-01-17")
+        self.app.step()
+        self.assertEqual(len(self.prov.calls), 1)
+
+    def test_grace_is_inclusive_even_without_prior_tick(self):
+        self.at("07:00")
+        self.add({"schedule": "daily 08:00"})
+        self.add({"schedule": "daily 07:59", "instructions": "late"})
+        self.at("10:00")
+        self.app.step()
+        text = self.chan.sent[0][1]
+        self.assertIn("Reminder: Send the report", text)
+        self.assertIn("07:59 late", text)
+        self.assertNotIn("Scheduler paused", text)
 
     def test_skill_task_runs_without_model(self):
         self.make(fetch=lambda url: b"<rss><channel><item><title>Big news</title></item></channel></rss>")
@@ -423,8 +479,11 @@ class BudgetTests(Env):
             self.say("again")
             self.tick_hours(1)
             self.assertEqual(len(self.prov.calls), day)
-            self.assertEqual(len(self.chan.sent), day * 2)
-            self.assertIn("budget reached", self.chan.sent[-1][1])
+            # The 23 h jump between days also triggers the scheduler's recovery notice.
+            sent = [m for m in self.chan.sent
+                    if not m[1].startswith(("Scheduler paused", "Missed tasks"))]
+            self.assertEqual(len(sent), day * 2)
+            self.assertIn("budget reached", sent[-1][1])
             self.clock.t += 86400
 
     def test_next_day_resets(self):

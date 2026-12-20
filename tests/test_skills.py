@@ -35,7 +35,10 @@ class ReminderTests(unittest.TestCase):
         events = [r["event"] for r in reversed(app.approvals.audit_log())]
         self.assertEqual(events, ["local", "executed"])  # still audited
         chan.sent.clear()
-        clock.t += 31 * 60
+        for _ in range(3):
+            clock.t += 9 * 60
+            app.step()
+        clock.t += 4 * 60
         app.step()
         self.assertEqual(chan.sent[-1][1], "Reminder: stretch")
         app.step()
