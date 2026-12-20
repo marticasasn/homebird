@@ -1,0 +1,16 @@
+# Optional isolation: unprivileged user, read-only root, no capabilities, no published ports.
+services:
+  homebird:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data          # database, config.toml, workdir (must be writable by uid 10001)
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # No "ports:" on purpose: Homebird only makes outgoing connections.
+    # To reach Ollama on the host, add:  extra_hosts: ["host.docker.internal:host-gateway"]

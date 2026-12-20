@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homebird"
+version = "0.1.0"
+description = "A small, readable, self-hosted personal assistant that never acts without your button."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Martí Casas" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+homebird = "homebird.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
