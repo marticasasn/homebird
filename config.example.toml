@@ -2,7 +2,7 @@
 timezone = "Europe/Madrid"
 quiet_hours = "23:00-08:00"     # high-urgency notices still arrive
 daily_limit = 200               # messages handled per day
-budget_calls = 20               # model answers per day (chat and tasks); model tasks stop at the cap
+budget_calls = 20               # model answers per day (chat and tasks)
 # budget_usd = 2.0              # optional cap on the estimated cost (needs a price below)
 # memory_dir = "memory"         # where profile.md is written; default: next to the database
 approval_ttl = 86400            # seconds an approval button stays valid
@@ -11,16 +11,8 @@ skills = ["reminders", "news-digest", "calendar"]
 # Model router: the first route whose max_chars fits the message wins.
 # A message starting with "!" uses the last route.
 [[routes]]
-tier = "small"
-max_chars = 200
-provider = "ollama"
-model = "llama3.2"
-
-[[routes]]
-tier = "large"
-max_chars = 100000
-provider = "claude_cli"
-model = "sonnet"
+provider = "none"  # Change to "ollama" or "claude_cli" and set model below.
+# model = "llama3.2"  # Use "sonnet" for claude_cli.
 
 [providers.ollama]
 host = "http://localhost:11434"

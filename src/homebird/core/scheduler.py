@@ -2,6 +2,8 @@
 (so quiet hours apply). Routine tasks use no model; model tasks stop at the budget."""
 import logging
 
+from .budget import PAUSED
+
 log = logging.getLogger("homebird")
 
 
@@ -28,8 +30,5 @@ class Scheduler:
         if t["type"] == "skill":
             return f"{t['skill']}:\n{self.run_job(t['skill'])}"
         if self.budget.exhausted():
-            if self.budget.warn_once():
-                return ("Daily model budget reached. Tasks that use the model are paused until "
-                        "tomorrow; the others keep running.")
-            return None
+            return PAUSED if self.budget.warn_once() else None
         return f"Task #{t['id']}:\n{self.ask(t['instructions'])}"

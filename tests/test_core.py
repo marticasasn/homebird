@@ -166,7 +166,30 @@ class AppTests(unittest.TestCase):
         prov.run = lambda *a: (_ for _ in ()).throw(ProviderError("down"))
         chan.inbox = [Inbound(111, 111, "hi")]
         app.step()
-        self.assertIn("failed", chan.sent[0][1])
+        self.assertIn("fake", chan.sent[0][1])
+        self.assertIn("config.toml", chan.sent[0][1])
+        self.assertNotIn("down", chan.sent[0][1])
+        for name, hint in (("ollama", "running"), ("claude_cli", "signed in")):
+            app.providers[name] = prov
+            app.cfg.routes = [{"provider": name, "model": "test"}]
+            for text in ("hi", "/new tell me a joke"):
+                chan.inbox = [Inbound(111, 111, text)]
+                app.step()
+                self.assertIn(hint, chan.sent[-1][1])
+                self.assertNotIn("down", chan.sent[-1][1])
+
+    def test_default_and_example_need_no_model(self):
+        for cfg in (config.Config(), config.load({}, "config.example.toml")):
+            app, chan, prov, _ = make_app()
+            app.cfg.routes = cfg.routes
+            self.assertEqual(router.pick(cfg.routes, "!hello")["provider"], "none")
+            for text in ("hi", "!hello", "/new tell me a joke"):
+                chan.inbox = [Inbound(111, 111, text)]
+                app.step()
+                for hint in ("/new", "/tasks", "/setup", "config.toml", "ollama"):
+                    self.assertIn(hint, chan.sent[-1][1])
+            self.assertEqual(prov.calls, [])
+            self.assertEqual(app.db_rows("usage"), 0)
 
 
 

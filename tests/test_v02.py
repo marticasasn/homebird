@@ -407,6 +407,26 @@ class BudgetTests(Env):
         self.assertEqual(sum("Reminder: water" in t for t in texts), 4)
         self.assertTrue(self.app.budget.exhausted())
 
+    def test_saved_model_task_without_provider(self):
+        self.app.cfg.routes = [{"provider": "none"}]
+        self.llm_task()
+        self.tick_hours(1)
+        self.assertIn("No model connected", self.chan.sent[-1][1])
+        self.assertEqual(self.app.db_rows("usage"), 0)
+
+    def test_chat_and_tasks_share_one_warning_per_day(self):
+        self.app.cfg.budget_calls = 1
+        self.llm_task()
+        for day in (1, 2):
+            self.say("hello")
+            self.say("!again")
+            self.say("again")
+            self.tick_hours(1)
+            self.assertEqual(len(self.prov.calls), day)
+            self.assertEqual(len(self.chan.sent), day * 2)
+            self.assertIn("budget reached", self.chan.sent[-1][1])
+            self.clock.t += 86400
+
     def test_next_day_resets(self):
         self.app.cfg.budget_calls = 1
         self.llm_task()

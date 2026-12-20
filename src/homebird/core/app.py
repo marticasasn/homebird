@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from . import router
 from .approvals import Approvals, Proposal
 from .auth import Auth
-from .budget import Budget
+from .budget import Budget, PAUSED
 from .db import get_setting, set_setting
 from .notify import Notifier
 from .queue import JobQueue
@@ -35,7 +35,19 @@ def _duration(seconds):
 HELP = ("Commands: /setup (answer a few questions), /new (create a task by talking), /tasks, "
         "/budget, /pending (waiting approvals), /audit, /help.\n"
         "Try: every Monday at 9 remind me to send the report.\n"
-        "Anything else goes to the model. Prefix with ! to use the largest model.")
+        "With a model connected, other messages go to it. Prefix with ! to use the largest model.")
+
+
+NO_MODEL = ('No model connected. Try /new every Monday at 9 remind me to plan, /tasks or /setup. '
+            'For chat, set provider = "ollama" and model = "llama3.2" under [[routes]] in '
+            'config.toml, start Ollama and restart Homebird.')
+
+
+def provider_help(name):
+    hint = {"ollama": "Check that Ollama is running and the model is installed.",
+            "claude_cli": "Check that the Claude CLI is installed and signed in."}
+    return f"Could not get an answer from {name}. " + hint.get(
+        name, "Check the provider and model in config.toml and restart Homebird.")
 
 
 class App:
@@ -59,7 +71,7 @@ class App:
         self.budget, self.tasks = Budget(db, self.clock, cfg), Tasks(db, self.clock)
         self.setup = Setup(cfg, self.jobs, self.save_profile)
         self.scheduler = Scheduler(self.tasks, self.budget, self.notifier, lambda: cfg.timezone,
-                                   lambda prompt: self.ask(prompt, cfg.routes[0], True), self.run_job)
+                                   lambda prompt: self.model_answer(prompt, cfg.routes[0]), self.run_job)
         profile = get_setting(db, "profile")
         if profile and not profile.get("skipped"):
             self.apply_profile(profile)
@@ -86,17 +98,28 @@ class App:
     def ask(self, prompt, route, use_profile=False):
         """The one place that calls a model, so every call is counted. With use_profile the
         user's name and work go in as a bounded data block (see profile_context)."""
-        provider = self.providers.get(route["provider"])
-        if provider is None:
-            raise ProviderError(f"provider {route['provider']!r} is not configured")
+        name = route["provider"]
+        if name == "none":
+            raise ProviderError(NO_MODEL)
+        provider = self.providers.get(name)
+        if provider is None or not route.get("model"):
+            raise ProviderError("Check provider and model under [[routes]] in config.toml and restart Homebird.")
         out = ""
         if use_profile:
             prompt = with_profile(prompt, get_setting(self.db, "profile"))
         try:
             out = provider.run(prompt, route["model"])
             return out
+        except ProviderError:
+            raise ProviderError(provider_help(name)) from None
         finally:
-            self.budget.record(route["provider"], prompt, out)
+            self.budget.record(name, prompt, out)
+
+    def model_answer(self, prompt, route):
+        try:
+            return self.ask(prompt, route, True) or "(empty answer)"
+        except ProviderError as exc:
+            return str(exc)
 
     def run_job(self, name):
         skill, fn = self.jobs[name]
@@ -122,7 +145,7 @@ class App:
             try:
                 spec, why = from_model(self.ask(prompt, router.pick(self.cfg.routes, prompt)), self.jobs)
             except ProviderError as exc:
-                return self.reply(msg, f"The model failed: {exc}. Nothing was saved.")
+                return self.reply(msg, f"{exc} Nothing was saved.")
             if spec is None:
                 return self.reply(msg, f"I could not turn that into a task ({why}). Nothing was saved.")
         self.propose_task(msg, spec)
@@ -201,13 +224,13 @@ class App:
         if self.over_limit():
             return self.reply(msg, "Daily limit reached. Try again tomorrow.")
         route = router.pick(self.cfg.routes, text)
-        provider = self.providers.get(route["provider"])
-        if provider is None:
-            return self.reply(msg, f"Provider {route['provider']!r} is not configured.")
-        try:
-            self.reply(msg, self.ask(text, route, True) or "(empty answer)")
-        except ProviderError as exc:
-            self.reply(msg, f"The model failed: {exc}")
+        if route["provider"] == "none":
+            return self.reply(msg, NO_MODEL)
+        if self.budget.exhausted():
+            if self.budget.warn_once():
+                self.reply(msg, PAUSED)
+            return
+        self.reply(msg, self.model_answer(text, route))
 
     def over_limit(self):
         tz = ZoneInfo(self.cfg.timezone)

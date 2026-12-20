@@ -43,7 +43,7 @@ model you choose. New in v0.2 (unreleased):
   nothing until you press the button. `/tasks` lists them, with pause and delete buttons.
 - **It works on its own schedule**, stays quiet during your quiet hours (what piles up
   arrives as one summary) and keeps a **usage counter** (`/budget`). Routine tasks use no
-  model at all; when your daily cap is reached, tasks that use the model stop and tell you once.
+  model at all; when your daily cap is reached, chat and model tasks stop and tell you once.
 
 What does not exist yet is listed in the [roadmap](ROADMAP.md). Installing still means a few
 terminal commands; the chat setup starts after that.
@@ -76,6 +76,7 @@ For isolation, `docker compose up -d` runs it as a non-root user with a read-onl
 
 | Option | How | Notes |
 |---|---|---|
+| No model (default) | `provider = "none"` | Use /setup, /new for simple reminders and /tasks |
 | Ollama (local) | `provider = "ollama"` | Free, private, needs your own hardware |
 | API | planned | Pay per use |
 | Official Claude CLI with your subscription | `provider = "claude_cli"` | See the warning below |

@@ -7,12 +7,6 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 
-DEFAULT_ROUTES = [
-    {"tier": "small", "max_chars": 200, "provider": "ollama", "model": "llama3.2"},
-    {"tier": "large", "max_chars": 100000, "provider": "ollama", "model": "llama3.1"},
-]
-
-
 @dataclass
 class Config:
     token: str = ""
@@ -27,7 +21,7 @@ class Config:
     usd_per_mtok: dict = field(default_factory=dict)  # provider -> blended USD per million tokens
     memory_dir: str = ""         # default: "memory" next to the database
     approval_ttl: int = 24 * 3600
-    routes: list = field(default_factory=lambda: list(DEFAULT_ROUTES))
+    routes: list = field(default_factory=lambda: [{"provider": "none"}])
     providers: dict = field(default_factory=dict)  # per-provider options
     skills: list = field(default_factory=lambda: ["reminders"])
     skill_options: dict = field(default_factory=dict)

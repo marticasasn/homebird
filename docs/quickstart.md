@@ -28,6 +28,10 @@ Edit the environment file and set `HOMEBIRD_TELEGRAM_TOKEN`. Then edit `config.t
 
 ### Choose a provider
 
+The default is `provider = "none"`. Simple reminders, /tasks and /setup work without
+a model. For chat, edit `[[routes]]` in config.toml, set `provider` and `model`
+(e.g. `"ollama"` and `"llama3.2"`), then restart Homebird.
+
 - **Ollama**: install it, `ollama pull llama3.2`, keep `host` on localhost.
 - **Claude CLI**: install the official CLI, log in with your own account, and read the
   warning about provider terms in the README. In Docker, build with `--build-arg INSTALL_CLAUDE=1`.
@@ -68,7 +72,7 @@ or at `memory_dir` in `config.toml`), a plain file you can read and edit.
 
 Budget: `budget_calls` (default 20 model answers per day, chat included) and optionally
 `budget_usd` with `[usd_per_mtok]` prices per provider for a rough cost estimate. `/budget` shows
-today and this month. At the cap, tasks that use the model pause and you are told once; routine
+today and this month. At the cap, chat and model tasks pause and you are told once; routine
 tasks keep running. Counting is by Homebird, not by your provider: check your plan's usage too.
 
 ## 7. Try the rest

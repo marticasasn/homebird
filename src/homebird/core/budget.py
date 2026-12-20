@@ -9,6 +9,10 @@ from zoneinfo import ZoneInfo
 from .db import get_setting, set_setting
 
 
+PAUSED = ("Daily model budget reached. Chat and tasks using the model pause until tomorrow. "
+          "Other tasks keep running.")
+
+
 class Budget:
     def __init__(self, db, clock, cfg):
         self.db, self.clock, self.cfg = db, clock, cfg
@@ -53,7 +57,7 @@ class Budget:
                                (self.day(),)).fetchall()
         lines += [f"  {r[0]}: {r[1]}" for r in rows]
         if self.exhausted():
-            lines.append("Budget reached: tasks that use the model are paused until tomorrow.")
+            lines.append(PAUSED)
         return "\n".join(lines)
 
     def _usd(self, usd):
