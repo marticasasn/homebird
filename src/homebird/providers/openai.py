@@ -1,0 +1,97 @@
+"""Chat Completions without tools. The key only travels in the Authorization header."""
+import json
+import os
+import time
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .base import Provider, ProviderError
+
+PROFILES = {
+    "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
+    "groq": ("https://api.groq.com/openai/v1", "llama-3.1-8b-instant"),
+    "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+}
+MAX_WAIT = 10
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None  # Never forward Authorization to another host.
+
+
+def _delay(value):
+    try:
+        return max(0, int(value))
+    except ValueError:
+        try:
+            return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (ValueError, TypeError, OverflowError, OSError):
+            return 1
+
+
+class Answer(str):
+    """A str that carries its own token usage, so concurrent calls never mix them up."""
+
+
+def _answer(data):
+    content = data["choices"][0]["message"]["content"]
+    if not isinstance(content, str):
+        raise ValueError
+    answer = Answer(content.strip())
+    usage = data.get("usage")
+    if isinstance(usage, dict):
+        tokens = usage.get("total_tokens")
+        parts = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
+        if tokens is None and all(type(n) is int and n >= 0 for n in parts):
+            tokens = sum(parts)
+        if type(tokens) is int and 0 <= tokens < 2**63:
+            answer.tokens = tokens
+    return answer
+
+
+class OpenAI(Provider):
+    def __init__(self, options=None, name="openai"):
+        opts = options or {}
+        base, model = PROFILES[name]
+        self.name = name
+        self.url = opts.get("base_url", base).rstrip("/") + "/chat/completions"
+        self.model = opts.get("model", model)
+        self.key_env = opts.get("api_key_env", name.upper() + "_API_KEY")
+        self.timeout = opts.get("timeout", 30)
+
+    def run(self, prompt, model=""):
+        key = os.getenv(self.key_env)
+        if not key:
+            raise ProviderError(f"{self.name}: API key missing from the environment")
+        body = {"model": model or self.model, "messages": [{"role": "user", "content": prompt}]}
+        try:
+            url = urlsplit(self.url)
+            if url.scheme != "https" and not (url.scheme == "http" and url.hostname == "localhost"):
+                raise ProviderError("The API needs HTTPS except on localhost")
+            req = Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+            req.add_unredirected_header("Authorization", "Bearer " + key)
+            return self._send(req)
+        except TimeoutError:
+            raise ProviderError(f"{self.name}: timed out") from None
+        except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError, OverflowError):
+            raise ProviderError(f"{self.name}: connection failed or invalid answer") from None
+
+    def _send(self, req):
+        opener = build_opener(_NoRedirect)
+        for attempt in range(2):
+            try:
+                with opener.open(req, timeout=self.timeout) as response:
+                    return _answer(json.load(response))
+            except HTTPError as exc:
+                exc.close()
+                if exc.code != 429:
+                    raise ProviderError(f"{self.name}: HTTP {exc.code}") from None
+                delay = _delay(exc.headers.get("Retry-After", "1"))
+                if attempt or delay > MAX_WAIT:
+                    raise ProviderError(f"{self.name}: rate limited (429), "
+                                        "try again later") from None
+                time.sleep(delay)

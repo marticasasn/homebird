@@ -41,7 +41,9 @@
     (`Skill.jobs`, read-only by contract, return text only) or asks the model and relays the
     answer. There is no code path from a task to a proposal or an executor. The model's answer
     in a task is text for you, never executed or parsed as a command.
-11. **Budget.** Chat and model tasks stop at the daily cap and share one warning per day. The cost is an estimate from character counts and prices you set.
+11. **Budget.** Chat and model tasks stop at the daily cap and share one warning per day. The
+    cost is an estimate from the prices you set and the tokens the provider reports (one token
+    per four characters when it reports none).
 12. **Setup answers** are data: control characters are removed, length is limited, time zones
     are checked, and they are written to a file with mode 600.
 13. **Profile in prompts.** Name and work are cleaned (control characters, brackets and quotes

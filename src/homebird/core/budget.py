@@ -1,7 +1,7 @@
 """Usage counter per provider and day, with a daily cap.
 
-Counts model calls and characters; the cost is only an estimate and only when the
-user sets a price for the provider (usd_per_mtok). Routine tasks never call this.
+Counts model calls and tokens; when a provider reports no usage, it estimates from characters.
+The cost is only an estimate, from the price you set per provider (usd_per_mtok).
 """
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -18,22 +18,26 @@ class Budget:
         self.db, self.clock, self.cfg = db, clock, cfg
         db.execute("CREATE TABLE IF NOT EXISTS usage(day TEXT, provider TEXT, calls INTEGER, "
                    "chars INTEGER, PRIMARY KEY(day, provider))")
+        if "tokens" not in {row[1] for row in db.execute("PRAGMA table_info(usage)")}:
+            db.execute("ALTER TABLE usage ADD COLUMN tokens INTEGER DEFAULT 0")
         db.commit()
 
     def day(self):
         return datetime.fromtimestamp(self.clock(), ZoneInfo(self.cfg.timezone)).strftime("%Y-%m-%d")
 
     def record(self, provider, prompt, answer=""):
-        self.db.execute("INSERT INTO usage VALUES(?,?,1,?) ON CONFLICT(day, provider) DO UPDATE "
-                        "SET calls=calls+1, chars=chars+excluded.chars",
-                        (self.day(), provider, len(prompt) + len(answer)))
+        tokens = getattr(answer, "tokens", None)
+        chars = len(prompt) + len(answer) if tokens is None else 0
+        self.db.execute("INSERT INTO usage VALUES(?,?,1,?,?) ON CONFLICT(day, provider) DO UPDATE "
+                        "SET calls=calls+1, chars=chars+excluded.chars, tokens=tokens+excluded.tokens",
+                        (self.day(), provider, chars, tokens or 0))
         self.db.commit()
 
     def totals(self, prefix):
         """(calls, estimated_usd) for days starting with prefix; usd is None without prices."""
-        rows = self.db.execute("SELECT provider, SUM(calls), SUM(chars) FROM usage "
+        rows = self.db.execute("SELECT provider, SUM(calls), SUM(tokens + chars / 4.0) FROM usage "
                                "WHERE day LIKE ? GROUP BY provider", (prefix + "%",)).fetchall()
-        usd = [r[2] / 4 / 1e6 * self.cfg.usd_per_mtok[r[0]]
+        usd = [r[2] / 1e6 * self.cfg.usd_per_mtok[r[0]]
                for r in rows if r[0] in self.cfg.usd_per_mtok]
         return sum(r[1] for r in rows), (sum(usd) if usd else None)
 

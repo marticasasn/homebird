@@ -74,12 +74,35 @@ For isolation, `docker compose up -d` runs it as a non-root user with a read-onl
 
 ## Choosing a model
 
-| Option | How | Notes |
-|---|---|---|
-| No model (default) | `provider = "none"` | Use /setup, /new for simple reminders and /tasks |
-| Ollama (local) | `provider = "ollama"` | Free, private, needs your own hardware |
-| API | planned | Pay per use |
-| Official Claude CLI with your subscription | `provider = "claude_cli"` | See the warning below |
+| Option | `provider` | Default model | Where your messages go |
+|---|---|---|---|
+| No model (default) | `none` | none | Nowhere: /setup, /new for simple reminders and /tasks work without a model |
+| Ollama (local) | `ollama` | set in the route | Your own machine; free, needs your hardware |
+| Groq | `groq` | `llama-3.1-8b-instant` | Groq (free tier available) |
+| OpenRouter | `openrouter` | `openai/gpt-4o-mini` | OpenRouter and the model's provider |
+| OpenAI or a compatible API | `openai` | `gpt-4o-mini` | OpenAI or the server you set |
+| Official Claude CLI with your subscription | `claude_cli` | set in the route | Anthropic, through the official CLI; see the warning below |
+
+**Privacy.** A hosted provider receives your message and, in chat and model tasks, the profile
+details you gave. If you change `base_url`, that server also receives your API key. Use only
+servers you trust; Ollama keeps everything on your machine.
+
+Example for `config.toml`: replace the existing routes with this one and put the key in your
+environment. The file only holds the variable's name, never the key.
+
+```toml
+[[routes]]
+provider = "groq"
+
+[providers.groq]
+api_key_env = "GROQ_API_KEY"
+timeout = 30
+```
+
+The default variables are `GROQ_API_KEY`, `OPENROUTER_API_KEY` and `OPENAI_API_KEY`. You can
+set `model` in the route or the provider; the route wins. For another compatible API, set
+`base_url` under `[providers.openai]` to the HTTPS URL up to the version (Homebird adds
+`/chat/completions`). On a 429 it retries once if the requested wait is 10 seconds or less.
 
 **Warning about subscriptions.** The `claude_cli` provider runs the official Claude Code CLI
 as a subprocess, so you can use your own plan. Providers change their terms and prices;
@@ -104,7 +127,7 @@ list of what is allowed and you press the button. Details: [docs/security.md](do
 ## How it works
 
 ```
-Telegram -> allowlist -> queue -> router table -> provider (CLI / Ollama)
+Telegram -> allowlist -> queue -> router table -> provider (CLI / Ollama / API)
                               \-> skills (commands) -> proposal -> your button -> executor
 scheduler -> due tasks (text, read-only skill, or model within the budget) -> notices
 ```

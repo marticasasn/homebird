@@ -102,13 +102,13 @@ class App:
         if name == "none":
             raise ProviderError(NO_MODEL)
         provider = self.providers.get(name)
-        if provider is None or not route.get("model"):
+        if provider is None:
             raise ProviderError("Check provider and model under [[routes]] in config.toml and restart Homebird.")
         out = ""
         if use_profile:
             prompt = with_profile(prompt, get_setting(self.db, "profile"))
         try:
-            out = provider.run(prompt, route["model"])
+            out = provider.run(prompt, route.get("model", ""))
             return out
         except ProviderError:
             raise ProviderError(provider_help(name)) from None
