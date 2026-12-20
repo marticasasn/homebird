@@ -13,7 +13,7 @@
    - the button carries the proposal id and the first 12 hex chars of a SHA-256 over
      `[skill, action, payload]`;
    - on press, the stored payload is re-hashed; any mismatch refuses the action;
-   - proposals expire after 24 hours (`approval_ttl`);
+   - proposals expire after `approval_ttl` (24 hours by default);
    - the state change `pending -> approved` is a single guarded UPDATE, so an action runs once
      even if the button is pressed twice;
    - every step (proposed, approved, rejected, expired, refused, executed, failed) is in the

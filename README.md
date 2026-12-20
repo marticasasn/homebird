@@ -94,7 +94,7 @@ never passed to it.
 ## The safety idea, a bit more precisely
 
 Anything that leaves the machine becomes a proposal. The button shows the exact action,
-carries a hash of it, expires after 24 hours and works once; every step goes to an audit log
+carries a hash of it, expires (24 hours by default, `approval_ttl`) and works once; every step goes to an audit log
 (`/audit`). The only actions that skip the button are ones a skill declares as local, meaning
 they touch only Homebird's own database (saving a reminder, deleting a task). When the model
 helps create a task, it only writes a proposal as JSON: Homebird checks it against a closed
