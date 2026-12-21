@@ -1,6 +1,7 @@
 """Documentos de trabajo y exportación autorizada."""
 import csv
 import hashlib
+import json
 import tempfile
 from html import escape
 from pathlib import Path
@@ -49,15 +50,16 @@ def write_csv(folder, report):
         writer = csv.writer(stream, quoting=csv.QUOTE_ALL)
         writer.writerow([data.SUMMARY, "fecha", "nombre", "NIF", "referencia", "base_cent",
                          "IVA_%", "IVA_cent", "IRPF_%", "IRPF_cent", "total_cent",
-                         "categoría", "medio_pago", "justificante"])
+                         "categoría", "medio_pago", "IVA_desglose", "justificante"])
         for row in report["sales"] + report["costs"]:
             sale = "billing" in row
             party = row.get("billing", row)
             writer.writerow(map(safe, [
                 "Ingreso" if sale else "Gasto", row["date"], party.get("name", party.get("supplier")),
-                party["tax_id"], row.get("number", ""), row["base"], row["vat_rate"], row["vat"],
+                party["tax_id"], row.get("number", ""), row["base"], row.get("vat_rate", ""), row["vat"],
                 row.get("irpf_rate", ""), row.get("withheld", ""), row["total"],
-                row.get("category", ""), row.get("paid_with", ""), "" if sale else filename(row)]))
+                row.get("category", ""), row.get("paid_with", ""),
+                json.dumps(row["taxes"]) if "taxes" in row else "", "" if sale else filename(row)]))
 
 
 def root(ctx):
@@ -94,5 +96,5 @@ def export(ctx, payload):
     return f"{data.SUMMARY} · {folder.name}"
 
 
-SKILL = Skill("invoices", setup=data.setup, local_actions=frozenset({"save"}),
-              executors={"save": data.save, "export": export})
+SKILL = Skill("invoices", setup=data.setup, local_actions=frozenset({"save", "delete"}),
+              executors={"save": data.save, "delete": data.delete, "export": export})

@@ -19,7 +19,7 @@ Los errores HTTP devuelven `{"error":400}` con el número correspondiente. En to
 | POST /api/open | `{secret}` | `{id}` y cookie de un año. Solo origen local, 403 si caducó (90 s), se usó o se sustituyó |
 | POST /api/pair/code | `{}` | `{code,expires}` sustituye al código anterior y dura 10 minutos |
 | POST /api/pair | `{code,name?}` | `{id}` y cookie de un año. 403 si inválido, 429 tras cinco intentos por minuto |
-| GET /api/devices | — | Lista de `{id,name,expires}` del propietario |
+| GET /api/devices | — | Lista de `{id,name,expires}` de la cuenta |
 | DELETE /api/devices/{id} | — | `{}` revoca el dispositivo |
 | POST /api/chatgpt/login | `{}` | `{state:"login"}` inicia OAuth en el navegador del Mac. 403 desde HTTPS remoto, 409 si hay otra operación |
 | GET /api/chatgpt/status | — | `{state,status}` con estado de operación (idle, login, logout, done, error) y descripción de sesión sin credenciales |
@@ -39,7 +39,7 @@ Los errores HTTP devuelven `{"error":400}` con el número correspondiente. En to
 | GET /api/images/{nombre} | — | Bytes con tipo image/jpeg, image/png, image/webp o image/heic. Usa el nombre recibido en image |
 | GET /api/tasks | — | Lista de tareas programadas con su configuración y estado |
 | GET /api/approvals | — | Lista pendiente de `{id,skill,action,preview,payload_hash,expires_at}` |
-| POST /api/approvals/{id}/approve | `{hash}` | `{ok,message}`. Usa los 12 primeros caracteres de payload_hash. Si el propietario, hash, vigencia o estado no coinciden, ok=false |
+| POST /api/approvals/{id}/approve | `{hash}` | `{ok,message}`. Usa los 12 primeros caracteres de payload_hash. Si la cuenta, hash, vigencia o estado no coinciden, ok=false |
 | POST /api/approvals/{id}/reject | `{}` | `{message}` indica rechazo o ausencia de propuesta propia pendiente |
 
 El hilo 0, Homebird, conserva avisos y solicitudes. El contador de lectura se comparte entre dispositivos. El historial enviado al proveedor incluye los últimos `web.history_messages` mensajes de texto (20 por defecto, de 1 a 200, incluido el actual), el perfil personal y el perfil del cliente como datos separados de las instrucciones. Solo se adjunta la imagen actual, en base64 sin prefijo y hasta 8 MiB decodificados. HEIC y los modelos sin visión producen una explicación sin llamar al modelo.
@@ -48,7 +48,7 @@ El flujo `text/event-stream` emite start con `{}`, cero o más delta con `{text}
 
 ## Studio
 
-Requiere la habilidad studio habilitada (404 si falta). Los cambios explícitos del propietario se auditan. Un cliente admite name (obligatorio al crear), handle, activity, tone, language, notes y listas de cadenas avoid, hashtags y examples. Una publicación requiere client_id y type (reel, photo, carousel o story) al crear. Admite idea, script, hook, caption, listas hashtags y media, y planned (fecha y hora local, con desfase si es ambigua, o null). Las lecturas incluyen id y, para publicaciones, status. Identificadores desconocidos en operaciones de datos, campos inválidos y transiciones prohibidas dan 400.
+Requiere la habilidad studio habilitada (404 si falta). Los cambios explícitos de la cuenta se auditan. Un cliente admite name (obligatorio al crear), handle, activity, tone, language, notes y listas de cadenas avoid, hashtags y examples. Una publicación requiere client_id y type (reel, photo, carousel o story) al crear. Admite idea, script, hook, caption, listas hashtags y media, y planned (fecha y hora local, con desfase si es ambigua, o null). Las lecturas incluyen id y, para publicaciones, status. Identificadores desconocidos en operaciones de datos, campos inválidos y transiciones prohibidas dan 400.
 
 | Método y ruta | Cuerpo | Respuesta y errores específicos |
 |---|---|---|
@@ -69,7 +69,7 @@ Requiere la habilidad studio habilitada (404 si falta). Los cambios explícitos 
 
 ## Vídeo
 
-Todas las rutas requieren la sesión del propietario y los controles comunes de Host, Origin y X-Homebird. Solo los bloques usan un cuerpo binario. Las demás escrituras usan JSON con el límite habitual de 64 KiB.
+Todas las rutas requieren la sesión de la cuenta y los controles comunes de Host, Origin y X-Homebird. Solo los bloques usan un cuerpo binario. Las demás escrituras usan JSON con el límite habitual de 64 KiB.
 
 | Método y ruta | Cuerpo | Resultado |
 |---|---|---|
@@ -77,6 +77,7 @@ Todas las rutas requieren la sesión del propietario y los controles comunes de 
 | GET /api/video | — | Lista de proyectos |
 | POST /api/video | `{client_id?,post_id?,language?}` | Proyecto nuevo. El post determina el cliente. Idioma de Whisper de dos o tres letras en minúsculas o `auto` por defecto |
 | GET /api/video/{id} | — | Proyecto con estado, progreso y posiciones de subida |
+| DELETE /api/video/{id} | — | `{ok:true}`. Elimina proyecto, versiones y carpeta **con los originales**. Devuelve 409 si hay trabajo activo o una subida en curso. Conserva las copias adjuntas a posts |
 | POST /api/video/{id}/files | `{size,audio?}` | Reserva lógica de un archivo. Tamaño total en bytes, audio=true para música. El último elemento de files contiene el identificador asignado |
 | POST /api/video/{id}/files/{file}/{offset} | Bloque con Content-Length y application/octet-stream | `{offset,ready}` con la siguiente posición en bytes. El último bloque valida el archivo mediante ffprobe |
 | POST /api/video/{id}/analyse | `{}` | Inicia el borrador cuando todos los vídeos están listos |
@@ -91,6 +92,8 @@ Todas las rutas requieren la sesión del propietario y los controles comunes de 
 | GET /api/video/{id}/final | — | Resultado video/mp4 |
 | GET /api/video/{id}/download | — | Resultado como adjunto video.mp4 |
 | POST /api/video/{id}/attach | `{}` | Copia el resultado en media_dir y devuelve el post actualizado. Requiere Studio configurado, post vinculado en idea o draft y directorios de exportación válidos. La exportación sigue requiriendo aprobación |
+
+El campo `bytes` suma los tamaños de los archivos del proyecto, incluidas las subidas parciales. Tras completar una previa o un render se eliminan los MP4 generados sin referencia. Esta limpieza conserva los originales y las salidas vigentes.
 
 El proyecto devuelve id, client_id, post_id, language, files, state, progress (0 a 1), error, plan y referencias opacas poster, preview y final (null hasta estar disponibles). Usar siempre las rutas GET de la tabla. Los medios admiten un rango de bytes, también abierto o sufijo, con 206 y Content-Range. Un rango imposible o múltiple da 416.
 

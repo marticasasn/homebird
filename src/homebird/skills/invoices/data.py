@@ -9,6 +9,7 @@ from ..studio.data import client, positive, today
 NOTICE = "Borrador · No es una factura"
 SUMMARY = NOTICE + " · Resumen, no es una declaración fiscal"
 EXPENSE = "supplier tax_id date base vat_rate vat total category paid_with".split()
+OPTIONAL = {"taxes", "withheld"}
 
 
 def setup(ctx):
@@ -54,12 +55,31 @@ def upload(value):
     raise ValueError(NOTICE)
 
 
+def breakdown(fields):
+    rows = fields["taxes"]
+    check(isinstance(rows, list) and 1 <= len(rows) <= 200)
+    for row in rows:
+        check(isinstance(row, dict) and set(row) == {"base", "rate", "vat"})
+        check(abs(tax(integer(row["base"]), row["rate"]) - integer(row["vat"])) <= 1)
+    for key in ("base", "vat"):
+        amount = integer(sum(row[key] for row in rows))
+        check(fields.setdefault(key, amount) == amount)
+    rates = {row["rate"] for row in rows}
+    if len(rates) == 1:
+        rate = rates.pop()
+        check(fields.setdefault("vat_rate", rate) == rate)
+    else:
+        check("vat_rate" not in fields)
+
+
 def proposal(values):
-    check(isinstance(values, dict) and not values.keys() - set(EXPENSE))
+    check(isinstance(values, dict) and not values.keys() - set(EXPENSE) - OPTIONAL)
     fields = {k: v for k, v in values.items() if v is not None}
     check(fields)
     for k, v in fields.items():
-        if k in ("base", "vat", "total"):
+        if k == "taxes":
+            continue
+        if k in ("base", "vat", "total", "withheld"):
             integer(v)
         elif k == "vat_rate":
             integer(v, 100)
@@ -67,17 +87,26 @@ def proposal(values):
             day(v)
         else:
             fields[k] = text(v)
-    if {"base", "vat", "total"} <= fields.keys():
-        check(abs(fields["base"] + fields["vat"] - fields["total"]) <= 1)
-    if {"base", "vat", "vat_rate"} <= fields.keys():
+    if "taxes" in fields:
+        breakdown(fields)
+    elif {"base", "vat", "vat_rate"} <= fields.keys():
         check(abs(tax(fields["base"], fields["vat_rate"]) - fields["vat"]) <= 1)
+    withheld = fields.get("withheld", 0)
+    if "base" in fields:
+        check(withheld <= fields["base"])
+    if {"base", "vat"} <= fields.keys():
+        net = fields["base"] + fields["vat"] - withheld
+        if fields.keys() & OPTIONAL:
+            fields.setdefault("total", integer(net))
+        if "total" in fields:
+            check(abs(net - fields["total"]) <= 1)
     return fields
 
 
 def expense(values):
-    check(isinstance(values, dict) and set(values) == set(EXPENSE))
     fields = proposal(values)
-    check(len(fields) == len(EXPENSE))
+    required = set(EXPENSE) - ({"vat_rate"} if "taxes" in fields else set())
+    check(required <= fields.keys() and values.keys() <= fields.keys())
     return fields
 
 
@@ -164,7 +193,14 @@ def edit_income(ctx, key, values):
 
 def edit_expense(ctx, key, values):
     old = get(ctx, "expenses", key) if key is not None else {}
-    fields = {k: old[k] for k in EXPENSE if old}
+    fields = {k: old[k] for k in old.keys() & (set(EXPENSE) | OPTIONAL)}
+    if "taxes" in values:
+        for key in ("base", "vat", "vat_rate"):
+            fields.pop(key, None)
+    elif "vat_rate" in values:
+        fields.pop("taxes", None)
+    if values.keys() & OPTIONAL or ("withheld" in fields and values.keys() & {"base", "vat"}):
+        fields.pop("total", None)
     body = values.copy()
     if "receipt" in body or not old:
         raw, ext = upload(body.pop("receipt", None))
@@ -195,6 +231,18 @@ def save(ctx, payload):
     return item | dict(id=key)
 
 
+def delete(ctx, payload):
+    kind, key = payload["kind"], payload["id"]
+    check(kind in ("expenses", "income"))
+    with ctx.db:
+        cursor = ctx.db.execute("""
+            DELETE FROM invoice_records WHERE kind=? AND id=?
+            AND (kind='expenses' OR json_extract(content,'$.number')='')
+        """, (kind, positive(key)))
+        check(cursor.rowcount == 1)
+    return dict(ok=True)
+
+
 def quarter(ctx, year, quarter):
     check(integer(year, 9999) and integer(quarter, 4))
 
@@ -207,4 +255,6 @@ def quarter(ctx, year, quarter):
     totals = dict(income=sum(r["base"] for r in sales), expenses=sum(r["base"] for r in costs),
                   vat_charged=sum(r["vat"] for r in sales), vat_paid=sum(r["vat"] for r in costs),
                   withheld=sum(r["withheld"] for r in sales))
+    if any("withheld" in r for r in costs):
+        totals["expense_withheld"] = sum(r.get("withheld", 0) for r in costs)
     return dict(notice=SUMMARY, year=year, quarter=quarter, totals=totals, sales=sales, costs=costs)

@@ -147,3 +147,70 @@ class InvoiceFlow(LocalServer):
         self.assertEqual(cost[2], "'=SUM(1)")
         self.assertEqual(sale[4], "EXT")
         self.assertEqual((folder / "justificantes" / cost[-1]).read_bytes(), base64.b64decode(PNG))
+
+    def test_mixed(self):
+        self.drive(self.mixed)
+
+    def mixed(self):
+        self.call("open", {"secret": self.fragment})
+        taxes = [dict(base=1000, rate=10, vat=100), dict(base=2000, rate=21, vat=420)]
+        fields = {k: v for k, v in COST.items() if k not in ("base", "vat", "vat_rate", "total")}
+        values = fields | dict(taxes=taxes, withheld=300)
+        with unittest.mock.patch(__name__ + ".COST", values):
+            proposal = self.api("extract", dict(receipt=PNG))["proposal"]
+        self.assertEqual(proposal, values | dict(base=3000, vat=520, total=3220))
+        for change in (dict(taxes=[]), dict(taxes=[{}]), dict(base=100), dict(vat_rate=10),
+                       dict(withheld=True), dict(withheld=3001), dict(total=3520),
+                       dict(taxes=[dict(base=100, rate=10, vat=12)])):
+            with self.assertRaises(ValueError):
+                data.expense(values | change)
+        first = self.api("expenses", COST | dict(receipt=PDF))
+        path = f"expenses/{first['id']}"
+        self.assertEqual(self.api(path, values, "PATCH")["total"], 3220)
+        self.assertEqual(self.api(path, dict(category="Foto"), "PATCH")["taxes"], taxes)
+        other = self.api("expenses", proposal | dict(receipt=PNG))
+        self.assertEqual(other["duplicates"], [first["id"]])
+        self.api(f"expenses/{other['id']}", None, "DELETE")
+        q = dict(year=2024, quarter=1)
+        totals = self.api("quarter", q)["totals"]
+        self.assertEqual((totals["expenses"], totals["vat_paid"], totals["expense_withheld"]),
+                         (3000, 520, 300))
+        self.assertTrue(self.approve(self.api("export", q)))
+        folder, = self.export.iterdir()
+        with (folder / "borrador.csv").open(encoding="utf-8-sig") as file:
+            row, = csv.DictReader(file)
+        self.assertEqual(json.loads(row["IVA_desglose"]), taxes)
+        self.assertEqual((row["IVA_cent"], row["IRPF_cent"], row["total_cent"]), ("520", "300", "3220"))
+
+    def test_deletion(self):
+        self.drive(self.deletion)
+
+    def deletion(self):
+        self.call("open", {"secret": self.fragment})
+        for mime, blob in [("application/pdf", PDF), ("image/png", PNG), ("image/jpeg", "/9j/")]:
+            item = self.api("expenses", COST | dict(receipt=blob))
+            path = f"expenses/{item['id']}"
+            url = self.origin + "/api/invoices/" + path + "/receipt"
+            with self.assertRaises(HTTPError) as error:
+                self.device().open(url, timeout=4)
+            self.assertEqual(error.exception.code, 401)
+            with self.browser.open(url, timeout=4) as response:
+                self.assertEqual(response.headers.get_content_type(), mime)
+                self.assertEqual(response.headers.get_content_disposition(), "attachment")
+                self.assertEqual(response.read(), base64.b64decode(blob))
+            self.api(path, None, "DELETE")
+            with self.assertRaises(HTTPError) as error:
+                self.browser.open(url, timeout=4)
+            self.assertEqual(error.exception.code, 404)
+        self.api(self.sale(), None, "DELETE")
+        self.assertFalse(self.api("income")["items"])
+        path = self.sale()
+        self.api(path, {"number": "EXT"}, "PATCH")
+        with self.assertRaises(HTTPError) as error:
+            self.api(path, None, "DELETE")
+        self.assertEqual(error.exception.code, 409)
+        self.assertEqual(self.api(path)["number"], "EXT")
+        project = self.call("video", {})
+        self.assertEqual(project["bytes"], 0)
+        self.call(f"video/{project['id']}", method="DELETE")
+        self.assertFalse(self.call("video"))

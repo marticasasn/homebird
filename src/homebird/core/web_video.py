@@ -1,6 +1,9 @@
 """SQLite pertenece a App. El trabajador recibe una copia del proyecto."""
 import base64
 import json
+import os
+import stat
+from contextlib import contextmanager
 import re
 import shutil
 import threading
@@ -74,6 +77,36 @@ def suggest(p, provider, route, wish, sheet, cancel, jobs):
         return None
 
 
+@contextmanager
+def directory(name, parent=None):
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def project_bytes(root, p, clean=False):
+    keep = {p["preview"], p["final"]} | {f["id"] for f in p["files"]}
+    total = 0
+    try:
+        with directory(root) as base, directory(p["folder"], base) as folder:
+            for name in os.listdir(folder):
+                try:
+                    info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+                    if not stat.S_ISREG(info.st_mode):
+                        continue
+                    if clean and name not in keep and re.fullmatch(r"[a-f0-9]{32}\.mp4", name):
+                        os.unlink(name, dir_fd=folder)
+                    else:
+                        total += info.st_size
+                except FileNotFoundError:
+                    continue
+    except FileNotFoundError:
+        pass
+    return total
+
+
 class Videos:
     def __init__(self, api):
         self.api, self.db = api, api.db
@@ -81,6 +114,7 @@ class Videos:
         self.cfg = api.app.cfg.video
         self.caps = capabilities(self.cfg)
         self.lock = threading.Lock()
+        self.attaching = set()
         self.active = None
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS video_projects(id INTEGER PRIMARY KEY, body TEXT);
@@ -89,12 +123,14 @@ class Videos:
             WHERE json_extract(body,'$.state') IN ('analysing','rendering');
         """)
 
-    def save(self, p):
+    def save(self, p, clean=False):
         with self.db:
             self.db.execute("UPDATE video_projects SET body=? WHERE id=?", (json.dumps(p), p["id"]))
-        return self.view(p)
+        return self.view(p, clean)
 
-    def view(self, p):
+    def view(self, p, clean=False):
+        self.validate_folder(p)
+        size = project_bytes(self.root, p, clean)
         for f in p["files"]:
             path = self.root/p["folder"]/f["id"]
             f["ready"] = path.exists()
@@ -105,9 +141,33 @@ class Videos:
                 f["offset"] = 0
         if p["id"] == self.active:
             p["progress"] = self.progress
-        return {k: v for k, v in p.items() if k not in ("folder", "sheet")}
+        return {k: v for k, v in p.items() if k not in ("folder", "sheet")} | {"bytes": size}
+
+    def validate_folder(self, p):
+        if (not re.fullmatch("[a-f0-9]{32}", p["folder"]) or self.root.is_symlink()
+                or (self.root/p["folder"]).is_symlink()):
+            raise Error(409)
+
+    def delete(self, p):
+        self.validate_folder(p)
+        if self.active == p["id"] or p["id"] in self.attaching or not self.lock.acquire(False):
+            raise Error(409)
+        try:
+            with directory(self.root) as base:
+                if (self.root/p["folder"]).exists():
+                    shutil.rmtree(p["folder"], dir_fd=base)
+        except OSError:
+            raise Error(409) from None
+        finally:
+            self.lock.release()
+        with self.db:
+            self.db.execute("DELETE FROM video_versions WHERE project=?", (p["id"],))
+            self.db.execute("DELETE FROM video_projects WHERE id=?", (p["id"],))
+        return dict(ok=True)
 
     def create(self, body):
+        if self.root.is_symlink():
+            raise Error(409)
         cid, pid = body.get("client_id"), body.get("post_id")
         ctx = self.api.app.ctx.get("studio")
         if pid is not None or cid is not None:
@@ -143,6 +203,8 @@ class Videos:
         if not row:
             raise Error(404)
         p = json.loads(row[0])
+        if method == "DELETE" and not action:
+            return self.delete(p)
         view = self.view(p)
         root = self.root/p["folder"]
         if method == "GET":
@@ -155,7 +217,7 @@ class Videos:
         if method == "POST" and action == "cancel" and self.active == p["id"]:
             self.stop.set()
             return view
-        if self.active == p["id"]:
+        if self.active == p["id"] or p["id"] in self.attaching:
             raise Error(409)
         if method == "PATCH" and not action and p["plan"]:
             before = deepcopy(p)
@@ -218,7 +280,12 @@ class Videos:
         media, _ = export.roots(ctx)
         name = "video-"+uuid4().hex+".mp4"
 
-        def finish():
+        self.attaching.add(p["id"])
+
+        def finish(failed=False):
+            self.attaching.discard(p["id"])
+            if failed:
+                copy_error()
             current = data.post(ctx, post["id"])
             plan.require(current["client_id"] == p["client_id"])
             return studio(self.api, "PATCH", f"posts/{post['id']}",
@@ -229,7 +296,7 @@ class Videos:
                 with (root/p["final"]).open("rb") as src, (media/name).open("xb") as dst:
                     shutil.copyfileobj(src, dst)
             except OSError:
-                dispatch(copy_error)
+                dispatch(lambda: finish(True))
                 return
             dispatch(finish)
 
@@ -323,4 +390,4 @@ class Videos:
         else:
             p.update(result)
             p.update(state="done" if p["final"] else "draft", progress=1)
-        return self.save(p)
+        return self.save(p, clean=not error)

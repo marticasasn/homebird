@@ -17,9 +17,14 @@ class VideoWeb(unittest.TestCase):
     process = test_web.WebTests.process
     call = test_web.WebTests.call
 
-    def project(self):
+    def project(self, post=False):
         self.pair()
-        self.call("/api/video", "POST", {"language": "es"})
+        values = {"language": "es"}
+        if post:
+            self.call("/api/studio/clients", "POST", {"name": "Taller"})
+            self.call("/api/studio/posts", "POST", {"client_id": 1, "type": "reel"})
+            values["post_id"] = 1
+        self.call("/api/video", "POST", values)
         self.path = "/api/video/1"
         self.call(self.path+"/files", "POST", {"size": 6})
         self.video = self.web.api.video
@@ -60,8 +65,8 @@ class VideoWeb(unittest.TestCase):
         self.cookie = ""
         self.chunk(0, b"abc", 401)
 
-    def draft(self):
-        self.project()
+    def draft(self, post=False):
+        self.project(post)
         with patch.object(engine, "probe", return_value={"duration": 2}):
             self.chunk(0, b"abcdef")
 
@@ -142,3 +147,53 @@ class VideoWeb(unittest.TestCase):
                 engine.effects(p, {"a": dict(hdr=True)})
             with self.assertRaisesRegex(ValueError, "ass"):
                 engine.effects(dict(p, title="Mar"), {"a": dict(hdr=False)})
+
+    def test_cleanup_and_delete(self):
+        self.draft()
+        folder, = self.video.root.iterdir()
+        self.call(self.path, "PATCH", {"title": "Corte"})
+        with patch.object(engine, "render", lambda p, path, *args: path.write_bytes(b"mp4")):
+            for action in ("render", "preview", "render", "preview"):
+                self.call(self.path+"/"+action, "POST")
+                callback = self.queue.get(timeout=3)
+                self.call(self.path, "DELETE", status=409)
+                callback()
+        p = self.call(self.path)
+        self.assertEqual(p["bytes"], 16)
+        self.assertEqual({f.name for f in folder.glob("*.mp4")}, {p["final"], p["preview"]})
+        self.assertEqual((folder/"1").read_bytes(), b"abcdef")
+        with self.video.lock:
+            self.call(self.path, "DELETE", status=409)
+        self.call(self.path, "DELETE")
+        self.assertFalse(folder.exists())
+        self.assertFalse(self.app.db.execute("SELECT id FROM video_versions").fetchall())
+        self.call(self.path, status=404)
+
+    def test_no_delete_through_link(self):
+        self.project()
+        folder, = self.video.root.iterdir()
+        outside = folder.rename(self.video.root.parent/"outside")
+        (outside/"original").write_bytes(b"x")
+        folder.symlink_to(outside)
+        self.call(self.path, "DELETE", status=409)
+        self.assertTrue((outside/"original").exists())
+
+    def test_attachment_survives(self):
+        from pathlib import Path
+        from homebird.core.skills import load
+        cfg = self.app.cfg
+        root = Path(cfg.db_path).parent
+        media, export = root/"media", root/"export"
+        media.mkdir()
+        export.mkdir()
+        cfg.skill_options["studio"] = dict(media_dir=str(media), export_dir=str(export))
+        self.app = test_web.App(cfg, self.web, self.app.providers, load(["studio"]), self.app.db)
+        self.web.api = test_web.API(self.app, self.codes.append)
+        self.draft(post=True)
+        with patch.object(engine, "render", lambda p, path, *args: path.write_bytes(b"mp4")):
+            self.call(self.path+"/render", "POST")
+            self.queue.get(timeout=3)()
+        self.call(self.path+"/attach", "POST")
+        self.call(self.path, "DELETE")
+        name, = self.call("/api/studio/posts/1")["media"]
+        self.assertEqual((media/name).read_bytes(), b"mp4")

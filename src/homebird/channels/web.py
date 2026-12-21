@@ -150,12 +150,15 @@ class Handler(BaseHTTPRequestHandler):
             status, result = 400, {"error": 400}
         if self.streaming:
             return
+        extra = None
         if isinstance(result, tuple):
-            mime, body = result
+            mime, body = result[:2]
+            if len(result) == 3:
+                extra = result[2]
         else:
             mime, body = "application/json", json.dumps(result).encode()
         try:
-            self.headers_for(status, mime, self.cookie)
+            self.headers_for(status, mime, self.cookie, extra)
             self.wfile.write(body)
         except (ConnectionError, TimeoutError):
             return
