@@ -13,6 +13,7 @@ from .db import get_setting
 from .profile_context import with_profile
 from .web_model import Generation
 from .web_studio import studio
+from .web_invoices import invoices
 
 YEAR = 365 * 86400
 MAX_IMAGE = 8 * 1024 * 1024
@@ -128,6 +129,8 @@ class API:
             return self.session(method, path.removeprefix("/api/chatgpt/"))
         if path == "/api/video" or path.startswith("/api/video/"):
             return self.video.request(method, path, data)
+        if path.startswith("/api/invoices/"):
+            return invoices(self, method, path.removeprefix("/api/invoices/"), data, event)
         if path.startswith("/api/studio/"):
             return studio(self, method, path.removeprefix("/api/studio/"), data, event)
         if path == "/api/devices" and method == "GET":

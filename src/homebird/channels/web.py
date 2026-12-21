@@ -92,7 +92,8 @@ class Handler(BaseHTTPRequestHandler):
         size = int(lengths[0])
         if self.command == "POST" and CHUNK.fullmatch(self.path):
             return check_chunk(self, size)
-        if size > (12 << 20 if self.path.endswith("/messages") else 65536):
+        upload = re.fullmatch(r"/api/invoices/(extract|expenses(?:/[0-9]+)?)", self.path)
+        if size > (12 << 20 if upload or self.path.endswith("/messages") else 65536):
             raise Error(413)
         if not size:
             return {}

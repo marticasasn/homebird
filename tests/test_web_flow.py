@@ -38,14 +38,17 @@ class Upstream(BaseHTTPRequestHandler):
         self.wfile.write(b'data: {"type":"response.completed","response":{}}\n\n')
 
 
-class Flow(unittest.TestCase):
+class LocalServer(unittest.TestCase):
+    enabled = ("studio",)
+    upstream = Upstream
+
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         media, export = root / "media", root / "export"
         media.mkdir()
         export.mkdir()
         self.export = export
-        upstream = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), Upstream))
+        upstream = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), self.upstream))
         self.calls = upstream.calls = []
         self.release = upstream.release = threading.Event()
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
@@ -57,10 +60,12 @@ class Flow(unittest.TestCase):
         cfg = Config(db_path=str(root / "app.db"), web=dict(enabled=True, port=0, history_messages=3),
                      routes=[dict(provider="chatgpt", model="demo")],
                      skill_options={"studio": dict(media_dir=str(media), export_dir=str(export))})
+        for name in self.enabled:
+            cfg.skill_options.setdefault(name, dict(export_dir=str(export)))
         conn = db.connect(cfg.db_path)
         self.addCleanup(conn.close)
         self.web = Web(cfg)
-        app = App(cfg, self.web, {"chatgpt": ChatGPT()}, skills.load(["studio"]), conn)
+        app = App(cfg, self.web, {"chatgpt": ChatGPT()}, skills.load(self.enabled), conn)
         db.set_setting(conn, "profile", {"job": "Fotografía freelance"})
         with patch("homebird.channels.web.display"):
             self.web.start(app)
@@ -77,16 +82,30 @@ class Flow(unittest.TestCase):
     def device(self):
         return build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
 
-    def call(self, path, body=None):
+    def call(self, path, body=None, method=None):
         data = json.dumps(body).encode() if body is not None else None
         req = Request(self.origin + "/api/" + path, data, {
-            "Origin": self.origin, "X-Homebird": "1", "Content-Type": "application/json"})
+            "Origin": self.origin, "X-Homebird": "1", "Content-Type": "application/json"}, method=method)
         with self.browser.open(req, timeout=4) as response:
+            if response.headers.get_content_type() == "text/html":
+                return response.read().decode()
             if response.headers.get_content_type() == "text/event-stream":
                 self.assertIn(b"event: done", response.read())
             else:
                 return json.load(response)
 
+    def drive(self, function):
+        with ThreadPoolExecutor(1) as pool:
+            result = pool.submit(function)
+            while not result.done():
+                try:
+                    self.web.process(*self.web.requests.get(timeout=.05))
+                except Empty:
+                    pass
+            result.result()
+
+
+class Flow(LocalServer):
     def flow(self):
         from urllib.error import HTTPError
         self.call("open", {"secret": self.fragment})
@@ -147,13 +166,3 @@ class Flow(unittest.TestCase):
 
     def test_browser(self):
         self.drive(self.flow)
-
-    def drive(self, function):
-        with ThreadPoolExecutor(1) as pool:
-            result = pool.submit(function)
-            while not result.done():
-                try:
-                    self.web.process(*self.web.requests.get(timeout=.05))
-                except Empty:
-                    pass
-            result.result()

@@ -37,7 +37,8 @@ class Generation:
                         self.event("delta", {"text": chunk})
             if self.task:
                 try:
-                    items = model.validate(self.task, "".join(self.parts))
+                    answer = "".join(self.parts)
+                    items = self.task(answer) if callable(self.task) else model.validate(self.task, answer)
                 except ValueError:
                     code = "invalid"
         except Exception as exc:
