@@ -2,7 +2,7 @@
 timezone = "system"
 quiet_hours = "23:00-08:00"     # high-urgency notices still arrive
 daily_limit = 200               # messages handled per day
-budget_calls = 20               # model answers per day (chat and tasks)
+budget_calls = 20               # model answers per day; remove it to follow daily_limit with chatgpt or ollama
 # budget_usd = 2.0              # optional cap on the estimated cost (needs a price below)
 # memory_dir = "memory"         # where profile.md is written; default: next to the database
 approval_ttl = 86400            # seconds an approval button stays valid

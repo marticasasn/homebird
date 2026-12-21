@@ -34,6 +34,10 @@ class Config:
     video: dict = field(default_factory=dict)
 
 
+# Sin precio por llamada: manda el límite del plan o del equipo, no un tope de coste.
+FLAT = ("chatgpt", "ollama")
+
+
 def parse_users(raw):
     """'12, 34' -> [12, 34]. Anything that is not an integer is ignored."""
     out = []
@@ -68,6 +72,8 @@ def load(env=None, path=None):
             setattr(cfg, key, data[key])
     if "routes" in data:
         cfg.routes = data["routes"]
+    if "budget_calls" not in data and cfg.routes and cfg.routes[0].get("provider") in FLAT:
+        cfg.budget_calls = cfg.daily_limit
     cfg.providers = data.get("providers", {})
     cfg.quota = data.get("quota", {})
     reserve = cfg.quota.get("reserve", 20)

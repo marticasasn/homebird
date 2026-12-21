@@ -70,7 +70,8 @@ or at `memory_dir` in `config.toml`), a plain file you can read and edit.
 - Tasks can be a fixed reminder, a read-only job (`agenda`, `news`, when those skills are on) or
   a question for the model. A task only ever sends text to you; it cannot send, pay or write anywhere.
 
-Budget: `budget_calls` (default 20 model answers per day, chat included) and optionally
+Budget: `budget_calls` (default 20 model answers per day, chat included; with ChatGPT sign-in or
+Ollama as the main route it defaults to `daily_limit`, 200) and optionally
 `budget_usd` with `[usd_per_mtok]` prices per provider for a rough cost estimate. `/budget` shows
 today and this month. At the cap, chat and model tasks pause and you are told once; routine
 tasks keep running. Counting is by Homebird, not by your provider: check your plan's usage too.

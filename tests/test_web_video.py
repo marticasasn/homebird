@@ -178,6 +178,12 @@ class VideoWeb(unittest.TestCase):
         self.call(self.path, "DELETE", status=409)
         self.assertTrue((outside/"original").exists())
 
+    def test_without_dir_fd(self):
+        # El camino de Windows, sin descriptores de directorio.
+        with patch("homebird.core.web_video.DIR_FD", False):
+            self.test_cleanup_and_delete()
+            self.test_no_delete_through_link()
+
     def test_attachment_survives(self):
         from pathlib import Path
         from homebird.core.skills import load

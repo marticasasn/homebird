@@ -4,6 +4,7 @@ import json
 import os
 import stat
 from contextlib import contextmanager
+from pathlib import Path
 import re
 import shutil
 import threading
@@ -76,8 +77,24 @@ def suggest(p, provider, route, wish, sheet, cancel, jobs):
         return None
 
 
+# Windows no admite dir_fd: allí se usan rutas y se rechazan enlaces y junctions.
+DIR_FD = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
+
+
+def at(folder, name):
+    return ((folder/name,), {}) if isinstance(folder, Path) else ((name,), {"dir_fd": folder})
+
+
 @contextmanager
 def directory(name, parent=None):
+    if not DIR_FD:
+        path = Path(name) if parent is None else parent/name
+        info = path.lstat()
+        if (not stat.S_ISDIR(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise NotADirectoryError(path.name)
+        yield path
+        return
     fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     try:
         yield fd
@@ -92,11 +109,12 @@ def project_bytes(root, p, clean=False):
         with directory(root) as base, directory(p["folder"], base) as folder:
             for name in os.listdir(folder):
                 try:
-                    info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+                    args, kw = at(folder, name)
+                    info = os.stat(*args, **kw, follow_symlinks=False)
                     if not stat.S_ISREG(info.st_mode):
                         continue
                     if clean and name not in keep and re.fullmatch(r"[a-f0-9]{32}\.mp4", name):
-                        os.unlink(name, dir_fd=folder)
+                        os.unlink(*args, **kw)
                     else:
                         total += info.st_size
                 except FileNotFoundError:
@@ -154,7 +172,8 @@ class Videos:
         try:
             with directory(self.root) as base:
                 if (self.root/p["folder"]).exists():
-                    shutil.rmtree(p["folder"], dir_fd=base)
+                    args, kw = at(base, p["folder"])
+                    shutil.rmtree(*args, **kw)
         except OSError:
             raise Error(409) from None
         finally:

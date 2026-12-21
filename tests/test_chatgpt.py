@@ -61,6 +61,12 @@ class Tests(unittest.TestCase):
         self.enterContext(patch.multiple(auth, ISSUER=url, RESOURCE=url + "/v1"))
         self.save(9999999999)
 
+    def test_renewable_session(self):
+        self.save(0)
+        self.assertEqual(auth.session_code(), "authorized")
+        auth.paths.write_private(auth._path(), {})
+        self.assertEqual(auth.session_code(), "login_needed")
+
     def save(self, expires):
         data = dict(scope=auth.DIRECT, access_token="first", refresh_token="old",
                     client_id="demo", sub="test", expires=expires)

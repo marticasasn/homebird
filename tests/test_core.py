@@ -196,6 +196,16 @@ class AppTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
+    def test_flat_rate_cap(self):
+        import tempfile
+        from pathlib import Path
+        for text, cap in (("[[routes]]\nprovider='chatgpt'", 200), ("[[routes]]\nprovider='openai'", 20),
+                          ("budget_calls=7\n[[routes]]\nprovider='chatgpt'", 7)):
+            with tempfile.TemporaryDirectory() as root:
+                path = Path(root, "c.toml")
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(config.load({"HOMEBIRD_HOME": root}, path).budget_calls, cap)
+
     def test_empty_env_values_keep_defaults(self):
         with tempfile.TemporaryDirectory() as root:
             cfg = config.load({"HOMEBIRD_HOME": root, "HOMEBIRD_DB": "", "HOMEBIRD_CONFIG": ""})

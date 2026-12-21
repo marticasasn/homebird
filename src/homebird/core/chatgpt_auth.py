@@ -269,7 +269,10 @@ def session_code():
         return "login_needed"
     if DIRECT not in data.get("scope", "").split():
         return "plan_not_eligible"
-    return "expired" if data.get("expires", 0) <= time.time() else "authorized"
+    # El token de acceso caduca a menudo; token() lo renueva solo si queda refresh_token.
+    if not data.get("refresh_token") and data.get("expires", 0) <= time.time():
+        return "login_needed"
+    return "authorized"
 
 
 def status():
