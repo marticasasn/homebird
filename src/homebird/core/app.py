@@ -8,12 +8,13 @@ import logging
 import os
 import time
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from .zones import zone as ZoneInfo
 
-from . import router
+from . import router, recipes
 from .approvals import Approvals, Proposal
 from .auth import Auth
-from .budget import Budget, PAUSED
+from .budget import PAUSED
+from .quota import Quota
 from .db import get_setting, set_setting
 from .notify import Notifier
 from .queue import JobQueue
@@ -68,10 +69,10 @@ class App:
         self.commands = {c: (s, fn) for s in skills.values() for c, fn in s.commands.items()}
         self.db, self.jobs = db, {j: (s.name, fn) for s in skills.values() for j, fn in s.jobs.items()}
         self.memory_dir = cfg.memory_dir or os.path.join(os.path.dirname(cfg.db_path) or ".", "memory")
-        self.budget, self.tasks = Budget(db, self.clock, cfg), Tasks(db, self.clock)
+        self.budget, self.tasks = Quota(db, self.clock, cfg), Tasks(db, self.clock)
         self.setup = Setup(cfg, self.jobs, self.save_profile)
         self.scheduler = Scheduler(self.tasks, self.budget, self.notifier, lambda: cfg.timezone,
-                                   lambda prompt: self.model_answer(prompt, cfg.routes[0]), self.run_job)
+                                   lambda prompt: self.ask(prompt, cfg.routes[0], True), self.run_job)
         profile = get_setting(db, "profile")
         if profile and not profile.get("skipped"):
             self.apply_profile(profile)
@@ -104,18 +105,22 @@ class App:
         provider = self.providers.get(name)
         if provider is None:
             raise ProviderError("Check provider and model under [[routes]] in config.toml and restart Homebird.")
+        if self.budget.usage(name)["level"] == "out":
+            raise ProviderError("Model quota reached", "plan_limit")
+        failure = None
         out = ""
         if use_profile:
             prompt = with_profile(prompt, get_setting(self.db, "profile"))
         try:
             out = provider.run(prompt, route.get("model", ""))
             return out
-        except ProviderError:
-            if name == "chatgpt":
+        except ProviderError as exc:
+            failure = exc
+            if name == "chatgpt" or exc.code == "plan_limit":
                 raise
             raise ProviderError(provider_help(name)) from None
         finally:
-            self.budget.record(name, prompt, out)
+            self.budget.record(name, prompt, out, failure)
 
     def model_answer(self, prompt, route):
         try:
@@ -125,6 +130,8 @@ class App:
 
     def run_job(self, name):
         skill, fn = self.jobs[name]
+        if not recipes.selected(self).get(skill):
+            return ""
         out = fn(self.ctx[skill], None, "")
         return out if isinstance(out, str) else ""
 
@@ -188,14 +195,16 @@ class App:
         while (job := self.queue.take()) is not None:
             job_id, data = job
             try:
-                self.handle(Inbound(**data))
+                self.handle(Inbound(**data), job_id)
                 self.queue.finish(job_id)
             except Exception as exc:
                 log.error("job failed: %s", type(exc).__name__)
                 self.queue.finish(job_id, ok=False)
+        enabled = recipes.selected(self)
         for name, skill in self.skills.items():
-            if skill.tick:
+            if skill.tick and enabled.get(name):
                 skill.tick(self.ctx[name])
+        self.budget.replay(self)
         self.scheduler.tick()
         owner = self.auth.owner
         if owner is None and self.cfg.web.get("enabled") and not self.cfg.token:
@@ -212,7 +221,7 @@ class App:
     def reply(self, inbound, text, buttons=None):
         self.channel.send(inbound.chat_id, text, buttons)
 
-    def handle(self, msg):
+    def handle(self, msg, job_id=None):
         if msg.button:
             return self.on_button(msg)
         text = msg.text.strip()
@@ -231,10 +240,12 @@ class App:
         if route["provider"] == "none":
             return self.reply(msg, NO_MODEL)
         if self.budget.exhausted():
+            if job_id is not None:
+                self.budget.defer("chat", job_id, route["provider"])
             if self.budget.warn_once():
                 self.reply(msg, PAUSED)
             return
-        self.reply(msg, self.model_answer(text, route))
+        self.budget.chat(self, msg, route, job_id)
 
     def over_limit(self, incoming=0):
         tz = ZoneInfo(self.cfg.timezone)
@@ -261,6 +272,8 @@ class App:
                                              for r in rows) or "Empty.")
         if cmd in self.commands:
             skill, fn = self.commands[cmd]
+            if not recipes.selected(self).get(skill.name):
+                return self.reply(msg, "Module disabled.")
             out = fn(self.ctx[skill.name], msg, args)
             if isinstance(out, Proposal):  # a skill asked for an action: show the button
                 return self.send_proposal(msg.chat_id, out.id, out.hash, out.skill,
@@ -285,6 +298,8 @@ class App:
     def execute(self, skill, action, payload):
         if skill == "core":
             return self.core_exec(action, payload)
+        if not recipes.selected(self).get(skill):
+            raise ValueError("module_disabled")
         return self.skills[skill].executors[action](self.ctx[skill], payload)
 
     def on_button(self, msg):
@@ -298,6 +313,8 @@ class App:
         if msg.chat_id != msg.user_id:
             return self.reply(msg, "Use your private chat.")
         pid, _, short_hash = rest.partition(":")
+        if kind == "fallback":
+            return self.budget.switch(self, msg, pid, short_hash)
         if kind == "ok":
             _, text = self.approvals.approve(pid, short_hash, msg.user_id, self.execute)
         elif kind == "no":

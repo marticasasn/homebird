@@ -26,11 +26,11 @@ class _NoRedirect(HTTPRedirectHandler):
 def _delay(value):
     try:
         return max(0, int(value))
-    except ValueError:
+    except (TypeError, ValueError):
         try:
             return max(0, parsedate_to_datetime(value).timestamp() - time.time())
         except (ValueError, TypeError, OverflowError, OSError):
-            return 1
+            return None
 
 
 class Answer(str):
@@ -86,13 +86,45 @@ class OpenAI(Provider):
         for attempt in range(2):
             try:
                 with opener.open(req, timeout=self.timeout) as response:
-                    return _answer(json.load(response))
+                    answer = _answer(json.load(response))
+                    answer.limits = limits(getattr(response, "headers", {}))
+                    return answer
             except HTTPError as exc:
                 exc.close()
                 if exc.code != 429:
                     raise ProviderError(f"{self.name}: HTTP {exc.code}") from None
-                delay = _delay(exc.headers.get("Retry-After", "1"))
-                if attempt or delay > MAX_WAIT:
-                    raise ProviderError(f"{self.name}: rate limited (429), "
-                                        "try again later") from None
+                error = limited(ProviderError(f"{self.name}: rate limited (429), try again later",
+                                              "plan_limit"), exc.headers)
+                delay = error.retry_after
+                if attempt or delay is None or delay > MAX_WAIT:
+                    raise error from None
                 time.sleep(delay)
+
+
+def limits(headers):
+    """Descarta dimensiones incompletas o sin caducidad."""
+    import math
+    import re
+    result = []
+    for unit in ("tokens", "requests"):
+        try:
+            cap = int(headers["x-ratelimit-limit-"+unit])
+            left = int(headers["x-ratelimit-remaining-"+unit])
+            value = headers["x-ratelimit-reset-"+unit]
+            if not re.fullmatch(r"(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+", value):
+                continue
+            scale = {"ms": .001, "s": 1, "m": 60, "h": 3600, "d": 86400}
+            delay = sum(float(n)*scale[u] for n, u in re.findall(r"([\d.]+)(ms|s|m|h|d)", value))
+            if 0 <= left <= cap and cap and delay > 0:
+                result.append((unit, cap-left, cap, math.ceil(delay)))
+        except (ValueError, KeyError, TypeError, OverflowError):
+            continue
+    return result
+
+
+def limited(error, headers):
+    error.limits = limits(headers or {})
+    error.retry_after = _delay(headers.get("Retry-After")) if headers and headers.get("Retry-After") else None
+    if error.retry_after is None:
+        error.retry_after = max((d for _, n, cap, d in error.limits if n == cap), default=None)
+    return error

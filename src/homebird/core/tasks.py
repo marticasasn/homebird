@@ -12,7 +12,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from zoneinfo import ZoneInfo
+from .zones import zone as ZoneInfo
 
 KEYS = {"type", "schedule", "instructions", "use_llm", "skill"}
 TYPES = ("reminder", "skill", "llm")

@@ -7,7 +7,7 @@ no button, but it is audited. Anything that leaves the machine still needs a but
 """
 import re
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from ...core.zones import zone as ZoneInfo
 
 from homebird.core.skills import Skill
 

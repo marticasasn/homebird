@@ -4,7 +4,7 @@
 delivered together afterwards (noise becomes one summary, not many pings).
 """
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from .zones import zone as ZoneInfo
 
 
 def in_quiet(quiet, now_ts, tz="UTC"):

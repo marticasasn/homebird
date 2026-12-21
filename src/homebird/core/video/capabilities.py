@@ -21,6 +21,8 @@ def font(name=None):
         if not re.fullmatch(r"[\w .-]{1,80}", name):
             raise ValueError("Fuente no válida")
         return name
+    if sys.platform == "win32":
+        return "Segoe UI"
     if sys.platform == "darwin":
         return "Helvetica"
     if shutil.which("fc-match"):

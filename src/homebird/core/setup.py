@@ -6,7 +6,7 @@ the database (key 'profile'), a readable memory/profile.md, and the chosen recip
 """
 import os
 import re
-from zoneinfo import ZoneInfo
+from .zones import zone as ZoneInfo
 
 from .recipes import PROFESSIONS
 from .tasks import describe, validate

@@ -1,4 +1,5 @@
 """HTTP local. El proxy HTTPS debe conservar Host y Origin."""
+import os
 import json
 import re
 import threading
@@ -14,8 +15,8 @@ from ..core.web import API, Error, YEAR
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Homebird</title>
 <input id=code placeholder=Codigo><button id=pair>Vincular</button>
 <input id=msg placeholder=Mensaje><button id=send>Enviar</button>
-<pre id=output></pre><script src="/test.js"></script>"""
-SCRIPT = b"""
+<pre id=output></pre><div id=options></div><script src="/test.js"></script>"""
+SCRIPT = r"""
 const post = (path, data) => fetch('/api/'+path, {method:'POST',
  headers:{'Content-Type':'application/json','X-Homebird':'1'},body:JSON.stringify(data)});
 if (location.hostname==="127.0.0.1" && location.hash) {
@@ -23,14 +24,73 @@ if (location.hostname==="127.0.0.1" && location.hash) {
  post("open",{secret}).then(r=>r.text()).then(t=>output.textContent=t);
 }
 pair.onclick=async()=>{output.textContent=await (await post('pair',{code:code.value})).text();code.value=''};
-let id;
-send.onclick=async()=>{
- id ||= (await (await post('threads',{})).json()).id;
- const r=await post('threads/'+id+'/messages',{text:msg.value});
- output.textContent='';
- for await(const part of r.body.pipeThrough(new TextDecoderStream())) output.textContent+=part;
+let id, refresh;
+const es = navigator.language.startsWith("es");
+if (!es) {
+ code.placeholder="Code"; pair.textContent="Pair";
+ msg.placeholder="Message"; send.textContent="Send";
+}
+const labels = es ? {
+ login_needed:"Inicia sesión.", plan_not_eligible:"El plan no permite este uso.",
+ no_model:"Mensaje guardado. No hay modelo conectado.", heic:"Convierte HEIC a JPEG o PNG.",
+ no_vision:"El modelo no admite imágenes.", offline:"Sin conexión.", other:"No se pudo responder."
+} : {
+ login_needed:"Sign in first.", plan_not_eligible:"Plan not eligible.",
+ no_model:"Message saved. No model connected.", heic:"Convert HEIC to JPEG or PNG.",
+ no_vision:"This model cannot read images.", offline:"Offline.", other:"Could not reply."
 };
-"""
+function queued(data) {
+ const when = data.resets_at ? new Date(data.resets_at*1000).toLocaleString()
+   : (es ? "hora desconocida" : "time unknown");
+ output.textContent=(es ? "En cola. Se reintentará al recuperar cuota, " :
+   "Queued. Will retry when quota returns, ")+when;
+ const check = async () => {
+   const r=await fetch("/api/threads/"+id+"/messages");
+   if (!r.ok) return;
+   const last=(await r.json()).at(-1);
+   if (last?.role==="assistant") {
+     output.textContent=last.text;
+     options.replaceChildren();
+   } else refresh=setTimeout(check,15000);
+ };
+ refresh=setTimeout(check,5000);
+ for (const provider of data.choices) {
+   const button=document.createElement("button");
+   button.textContent=(es?"Enviar historial y adjuntos a ":"Send history and attachments to ")+provider+
+     (es?" (puede tener coste)":" (charges may apply)");
+   button.onclick=()=>request("retry",{provider});
+   options.append(button);
+ }
+}
+async function request(action,body) {
+ if (action==="retry") clearTimeout(refresh);
+ options.replaceChildren();
+ const r=await post("threads/"+id+"/"+action,body);
+ output.textContent="";
+ if (!r.ok) {output.textContent=r.status===409?(es?"En cola o en curso":"Queued or running"):labels.other;return}
+ let buffer="";
+ for await(const part of r.body.pipeThrough(new TextDecoderStream())) {
+   const events=(buffer+part).split("\n\n");
+   buffer=events.pop();
+   for(const event of events) {
+     const [kind,payload]=event.split("\ndata: ");
+     const data=JSON.parse(payload);
+     if(kind==="event: delta") output.textContent+=data.text;
+     if(kind==="event: error") output.textContent=labels[data.code]||data.code;
+     if(kind==="event: queued") queued(data);
+     if(kind==="event: quota") {
+       const low=data.level==="low";
+       options.textContent=es ? (low?"Queda poca cuota.":"Cuota agotada.") :
+         (low?"Quota low.":"Quota exhausted.");
+     }
+   }
+ }
+}
+send.onclick=async()=>{
+ id ||= (await (await post("threads",{})).json()).id;
+ await request("messages",{text:msg.value});
+};
+""".encode()
 
 
 def origins(port, remote):
@@ -47,7 +107,7 @@ def origins(port, remote):
 
 def display(code):
     try:
-        with open("/dev/tty", "w") as tty:
+        with open("CONOUT$" if os.name == "nt" else "/dev/tty", "w") as tty:
             print("Homebird · código de vinculación (10 min)", code, file=tty)
     except OSError:
         pass  # Nunca enviar el código a stdout, stderr ni al registro.
@@ -244,5 +304,6 @@ class Web(Channel):
             try:
                 self.process(*self.requests.get(timeout=0.25))
             except Empty:
-                pass
+                if not self.api.pending:
+                    self.process(self.api.recover, Queue())
         return []

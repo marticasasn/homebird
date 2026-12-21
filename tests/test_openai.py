@@ -62,6 +62,9 @@ class ApiTest(unittest.TestCase):
                           "messages": [{"role": "user", "content": "hi"}]}, True)])
         self.server.results = [(200, "0")] * 2
         self.answer({"prompt_tokens": 2, "completion_tokens": 3})
+        with self.assertRaises(ProviderError):
+            app.ask("hi", route)
+        app.cfg.budget_usd = 0
         app.ask("hi", route)
         self.answer(None)
         app.ask("hi", dict(route, model="custom"))

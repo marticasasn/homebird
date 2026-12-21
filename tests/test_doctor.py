@@ -22,7 +22,10 @@ class DoctorTests(unittest.TestCase):
 
     def test_loose_permissions_fail(self):
         self.write(self.envfile, "HOMEBIRD_ALLOWED_USERS=1\n", 0o644)
-        self.assertTrue(any(l == "FAIL" and "chmod 600" in m for l, m in self.results()))
+        if os.name == "nt":
+            self.assertTrue(any(l == "WARN" and "Windows" in m for l, m in self.results()))
+        else:
+            self.assertTrue(any(l == "FAIL" and "chmod 600" in m for l, m in self.results()))
 
     def test_good_setup_has_no_fail(self):
         self.write(self.envfile, "HOMEBIRD_TELEGRAM_TOKEN=x\nHOMEBIRD_ALLOWED_USERS=1\n")

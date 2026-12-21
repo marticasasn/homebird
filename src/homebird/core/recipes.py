@@ -92,3 +92,33 @@ PROFESSIONS = {
         ],
     },
 }
+
+
+def modules(profession, available):
+    defaults = {
+        "freelance": {"studio", "invoices", "video"},
+        "shop": {"studio", "invoices"},
+        "teacher": {"video"},
+        "student": {"video"},
+        "health": {"invoices"},
+        "sales": {"studio", "invoices"},
+        "developer": set(),
+        "office": {"invoices"},
+    }
+    enabled = defaults.get(profession, available) | (available - {"studio", "invoices", "video"})
+    return {name: name in enabled for name in sorted(available)}
+
+
+def selected(app, changes=None):
+    from .db import get_setting, set_setting
+    profession = (get_setting(app.db, "profile") or {}).get("profession")
+    key = "modules:"+str(profession)
+    values = modules(profession, {"video"} | set(app.ctx))
+    saved = get_setting(app.db, key, {})
+    values.update({k: saved[k] for k in values if k in saved})
+    if changes is not None:
+        if changes.keys()-values.keys() or any(type(v) is not bool for v in changes.values()):
+            raise ValueError
+        values.update(changes)
+        set_setting(app.db, key, values)
+    return values

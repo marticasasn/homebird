@@ -66,8 +66,7 @@ def suggest(p, provider, route, wish, sheet, cancel, jobs):
         images.append("data:image/jpeg;base64," + base64.b64encode(image).decode())
     job = Generation(provider, route, messages, images, None)
     jobs.append(job)
-    args = (messages, route.get("model", ""))
-    for part in provider.stream(*args, **({"images": images} if images else {})):
+    for part in job.chunks():
         if cancel():
             raise InterruptedError
         job.parts.append(part)
@@ -313,6 +312,8 @@ class Videos:
             wish = field(body, "wish", 4000)
             plan.require(wish)
             route = router.pick(self.api.app.cfg.routes, wish)
+            if self.api.app.budget.usage(route["provider"])["level"] == "out":
+                raise Error(429)
             model = (self.api.app.providers.get(route["provider"]), route, wish)
             if model[0] is None:
                 raise Error(503)
@@ -375,6 +376,8 @@ class Videos:
             error = "cancelled"
         elif retry and error == "invalid_plan_kept":
             try:
+                if self.api.app.budget.usage(retry[1]["provider"])["level"] == "out":
+                    raise Error(429)
                 self.reserve()
             except Error:
                 pass

@@ -1,5 +1,5 @@
 # Copy to config.toml. No secrets here: those go in the environment file.
-timezone = "Europe/Madrid"
+timezone = "system"
 quiet_hours = "23:00-08:00"     # high-urgency notices still arrive
 daily_limit = 200               # messages handled per day
 budget_calls = 20               # model answers per day (chat and tasks)
@@ -32,3 +32,8 @@ url = "https://example.org/calendar.ics"
 # Rough price per million tokens, per provider, for the cost estimate in /budget:
 # [usd_per_mtok]
 # claude_cli = 5.0
+
+[quota]
+reserve = 20  # Porcentaje reservado para trabajo interactivo. El tope diario es budget_calls.
+fallback_order = []  # Proveedores con modelo configurado, en orden de preferencia.
+consent = []  # Solo incluir proveedores autorizados a recibir el historial y los adjuntos.

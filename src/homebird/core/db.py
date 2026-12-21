@@ -8,7 +8,10 @@ def connect(path):
     new = path != ":memory:" and not os.path.exists(path)
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
-    if new:
+    if new and os.name == "nt":
+        from .paths import _windows_acl
+        _windows_acl(path, create=True)
+    elif new:
         os.chmod(path, 0o600)
     return db
 

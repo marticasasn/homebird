@@ -3,6 +3,7 @@ import json
 import urllib.request
 
 from .base import Provider, ProviderError
+from .openai import Answer, limited
 
 
 def _post(url, body, timeout):
@@ -26,6 +27,12 @@ class Ollama(Provider):
                 "messages": [{"role": "user", "content": prompt}]}
         try:
             data = self.post(self.host + "/api/chat", body, self.timeout)
-            return data["message"]["content"].strip()
+            answer = Answer(data["message"]["content"].strip())
+            counts = [data.get(k) for k in ("prompt_eval_count", "eval_count")]
+            if all(type(n) is int and 0 <= n < 2**40 for n in counts):
+                answer.tokens = sum(counts)
+            return answer
         except (OSError, KeyError, ValueError) as exc:
+            if getattr(exc, "code", None) == 429:
+                raise limited(ProviderError("Ollama 429", "plan_limit"), exc.headers) from None
             raise ProviderError(f"ollama failed: {type(exc).__name__}") from None

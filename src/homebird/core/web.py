@@ -11,7 +11,9 @@ from ..skills.studio import data as clients
 from . import chatgpt_auth, router
 from .db import get_setting
 from .profile_context import with_profile
-from .web_model import Generation
+from .web_model import Generation, scaled_image
+from .web_quota import WebQuota
+from ..providers.openai import Answer
 from .web_studio import studio
 from .web_invoices import invoices
 
@@ -47,7 +49,7 @@ def image_type(raw):
     raise Error(415)
 
 
-class API:
+class API(WebQuota):
     def __init__(self, app, display):
         self.app, self.db, self.now = app, app.db, app.clock
         self.owner = app.auth.owner if app.auth.owner is not None else 0
@@ -68,7 +70,7 @@ class API:
             self.db.execute("INSERT OR IGNORE INTO threads(id,title,created) VALUES(0,'Homebird',?)",
                             (self.now(),))
         self.active = {}
-        self.pending = 0
+        self.cache = {}
         self.login_state = "idle"
         self.db.execute("CREATE TABLE IF NOT EXISTS web_open(digest TEXT, expires INTEGER)")
         for table, columns in (
@@ -92,7 +94,7 @@ class API:
         if len(self.attempts) >= 5:
             raise Error(429)
         self.attempts.append(now)
-        name = field(data, "name", 80, "Dispositivo")
+        name = field(data, "name", 80, "Homebird")
         if now >= self.until or not secrets.compare_digest(self.code, digest(field(data, "code", 32))):
             raise Error(403)
         self.issue()
@@ -117,7 +119,7 @@ class API:
                                        (digest(field(data, "secret", 64)), self.now()))
                 if not used.rowcount:
                     raise Error(403)
-            return self.register("Mac", cookie)
+            return self.register("Homebird", cookie)
         if (method, path) == ("POST", "/api/pair"):
             return self.pair(data, cookie)
         if not self.rows("SELECT id FROM devices WHERE digest=? AND expires>? AND owner=?",
@@ -125,6 +127,15 @@ class API:
             raise Error(401)
         if method == "POST" and path == "/api/pair/code":
             return self.issue()
+        if path == "/api/usage" and method == "GET":
+            return self.app.budget.usage(self.app.cfg.routes[0]["provider"])
+        if path == "/api/modules" and method in ("GET", "PATCH"):
+            return self.modules(data if method == "PATCH" else None)
+        if method == "POST" and (match := re.fullmatch(r"/api/threads/([1-9][0-9]*)/retry", path)):
+            return self.resume(match[1], event, field(data, "provider", 64))
+        module = path.split("/")[2] if path.startswith("/api/") else ""
+        if module in ("studio", "video", "invoices") and not self.modules().get(module):
+            raise Error(404)
         if path.startswith("/api/chatgpt/"):
             return self.session(method, path.removeprefix("/api/chatgpt/"))
         if path == "/api/video" or path.startswith("/api/video/"):
@@ -187,7 +198,7 @@ class API:
             raise Error(405)
         cid = data.get("client_id")
         if cid is not None:
-            if "studio" not in self.app.ctx:
+            if not self.modules().get("studio"):
                 raise Error(404)
             clients.client(self.app.ctx["studio"], cid)
         with self.db:
@@ -203,6 +214,7 @@ class API:
             if method != "DELETE":
                 raise Error(405)
             images = self.rows("SELECT image FROM messages WHERE thread=? AND image IS NOT NULL", tid)
+            self.db.execute("DELETE FROM deferred WHERE kind='web' AND id=?", (tid,))
             self.db.execute("DELETE FROM messages WHERE thread=?", (tid,))
             self.db.execute("DELETE FROM threads WHERE id=?", (tid,))
         for row in images:
@@ -232,9 +244,10 @@ class API:
 
     def send(self, tid, data, event):
         prompt = field(data, "text", 32000)
-        if tid in self.active:
+        if tid in self.active or self.rows("SELECT id FROM deferred WHERE kind='web' AND id=?", tid):
             raise Error(409)
-        self.check_limit()
+        if self.app.over_limit(incoming=1):
+            raise Error(429)
         image = self.save_image(data) if "image" in data else None
         # Contabilizar la entrada sin encolarla para un segundo procesamiento.
         with self.db:
@@ -252,7 +265,7 @@ class API:
 
     def session(self, method, action):
         if method == "GET" and action == "status":
-            return dict(state=self.login_state, status=chatgpt_auth.status())
+            return dict(state=self.login_state, status=chatgpt_auth.session_code())
         if method != "POST" or action not in ("login", "logout"):
             raise Error(404)
         if self.login_state in ("login", "logout"):
@@ -275,41 +288,70 @@ class API:
         messages = [dict(role="system", content=system)]
         cid = self.rows("SELECT client_id FROM threads WHERE id=?", tid)[0]["client_id"]
         if cid is not None:
-            if "studio" not in self.app.ctx:
+            if not self.modules().get("studio"):
                 raise Error(409)
             client = clients.client(self.app.ctx["studio"], cid)
             messages.append(dict(role="user", content=json.dumps({"perfil_cliente": client})))
         limit = max(1, min(200, int(self.app.cfg.web.get("history_messages", 20))))
         rows = self.rows("SELECT role,text AS content FROM messages WHERE thread=? ORDER BY id DESC LIMIT ?",
                          tid, limit)
-        return messages + rows[::-1]
+        remaining = int(self.app.cfg.web.get("history_tokens", 4096))*4
+        kept = []
+        for row in rows:
+            remaining -= len(row["content"].encode()) + 16
+            if remaining < 0 and kept:
+                break
+            kept.append(row)
+        return messages + kept[::-1]
 
-    def check_limit(self):
+    def check_limit(self, name=None):
         budget = self.app.budget
         calls = budget.totals(budget.day())[0]
-        if (budget.exhausted() or calls + self.pending >= self.app.cfg.budget_calls
+        if ((name and budget.usage(name)["level"] == "out") or budget.exhausted()
+                or calls + self.pending >= self.app.cfg.budget_calls
                 or self.app.over_limit(incoming=1)):
             raise Error(429)
 
-    def generate(self, messages, event, tid=None, image=None, task=None, retry=True):
+    def generate(self, messages, event, tid=None, image=None, task=None, retry=True, route=None, batch=None):
+        route = route or router.pick(self.app.cfg.routes, messages[-1]["content"], task)
+        name = route["provider"]
+        level = self.app.budget.usage(name)["level"]
+        if name == "none":
+            if task:
+                return {"error": "no_model"}
+            event("error", {"code": "no_model"})
+            return
+        key = json.dumps([route, messages]) if task in ("captions", "rewrite", "hooks") else None
+        if key and self.cache.get(key, (0,))[0] > self.now():
+            return {"items": self.cache[key][1]}
+        if task == "ideas" and (level in ("low", "out") or self.pending):
+            if self.app.over_limit(incoming=1):
+                raise Error(429)
+            return self.batch_wait(route, messages, batch)
+        if level == "out" and tid:
+            return self.queued(tid, route, image, event)
+        if task and level == "out":
+            return {"error": "plan_limit"}
         if task:
-            self.check_limit()
+            self.check_limit(name)
             with self.db:
                 self.db.execute("INSERT INTO jobs(ts,payload,status) VALUES(?, '{}', 'done')", (self.now(),))
-        route = router.pick(self.app.cfg.routes, messages[-1]["content"])
+        return self.start_model(route, messages, event, tid, image, task, retry, key, batch)
+
+    def start_model(self, route, messages, event, tid, image, task, retry, key, batch):
         provider = self.app.providers.get(route["provider"])
         images = []
         if image:
             if image.endswith(".heic") or not getattr(provider, "accepts_images", False):
-                text = ("El modelo no admite HEIC. Convierte la imagen a JPEG o PNG."
-                        if image.endswith(".heic") else "Este modelo no puede ver imágenes.")
-                self.add(tid, "assistant", text)
-                event("delta", {"text": text})
+                code = "heic" if image.endswith(".heic") else "no_vision"
+                self.add(tid, "assistant", code)
+                event("error", {"code": code})
                 event("done", {})
                 return
-            mime, raw = self.image(image)
+            mime, raw = scaled_image(*self.image(image))
             images.append(f"data:{mime};base64," + base64.b64encode(raw).decode())
         job = Generation(provider, route, messages, images, event, task)
+        job.image, job.cache_key, job.batch = image, key, batch
         self.pending += 1
         if tid:
             self.active[tid] = job
@@ -318,8 +360,15 @@ class API:
 
     def account(self, job):
         self.pending -= 1
-        answer = "".join(job.parts)
-        self.app.budget.record(job.route["provider"], json.dumps(job.messages), answer)
+        answer = Answer("".join(job.parts))
+        answer.tokens, answer.limits = job.tokens, job.limits
+        name = job.route["provider"]
+        self.app.budget.record(name, json.dumps(job.messages), answer, job.error)
+        notice = self.app.budget.notice(name)
+        if notice:
+            self.notice(json.dumps(dict(notice, code="quota_"+notice["level"])))
+            if job.event and not job.task and not job.stopped.is_set() and not job.error:
+                job.event("quota", notice)
         return answer
 
     def finish(self, job, tid, code, items, retry):
@@ -327,22 +376,36 @@ class API:
             return
         answer = self.account(job)
         if job.task:
+            if code == "plan_limit" and job.task == "ideas":
+                return self.batch_wait(job.route, job.messages, job.batch)
             if code == "invalid" and retry:
-                return self.generate(job.messages, job.event, task=job.task, retry=False)
+                return self.generate(job.messages, job.event, task=job.task, retry=False,
+                                     route=job.route, batch=job.batch)
             if code:
                 return {"error": "other" if code == "invalid" else code}
+            if job.batch:
+                self.notice(json.dumps(dict(code="ideas_ready", id=job.batch, items=items)))
+            if job.cache_key:
+                if len(self.cache) >= 32:
+                    self.cache.pop(next(iter(self.cache)))
+                self.cache[job.cache_key] = (self.now()+300, items)
             return {"items": items}
         del self.active[tid]
+        if code == "plan_limit" and not answer:
+            return self.queued(tid, job.route, job.image, job.event)
         if answer or not code:
             self.add(tid, "assistant", answer, interrupted=bool(code))
         if code:
-            job.event("error", {"code": code, "message": "No se pudo completar la respuesta"})
+            job.event("error", {"code": code})
         else:
             job.event("done", {})
 
     def stop(self, tid):
         job = self.active.pop(tid, None)
         if not job:
+            if self.rows("SELECT id FROM deferred WHERE kind='web' AND id=?", tid):
+                self.app.budget.drop("web", tid)
+                return {"code": "cancelled"}
             raise Error(409)
         job.stop()
         self.add(tid, "assistant", self.account(job), interrupted=True)

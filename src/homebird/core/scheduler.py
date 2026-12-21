@@ -2,11 +2,12 @@
 (so quiet hours apply). Routine tasks use no model; model tasks stop at the budget."""
 import logging
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from .zones import zone as ZoneInfo
 
 from .db import get_setting, set_setting
 
 from .budget import PAUSED
+from ..providers.base import ProviderError
 
 log = logging.getLogger("homebird")
 
@@ -26,6 +27,20 @@ class Scheduler:
         if gap > 600 or missed:
             self.notifier.add(recovery_notice(gap, missed, tz))
         set_setting(self.tasks.db, "scheduler_tick", now)
+        self.resume(ready)
+        self.deliver(ready)
+
+    def resume(self, ready):
+        pending = self.tasks.db.execute("SELECT id,payload FROM deferred WHERE kind='task'").fetchall()
+        current = {str(t["id"]): t for t in self.tasks.all()}
+        for key, stamp in pending:
+            task = current.get(key)
+            if task is None or task["status"] != "active" or str(task["created"]) != stamp:
+                self.budget.drop("task", key)
+            elif not any(t["id"] == task["id"] for t in ready):
+                ready.append(task)
+
+    def deliver(self, ready):
         for t in ready:
             try:
                 text = self.run(t)
@@ -40,9 +55,22 @@ class Scheduler:
             return "Reminder: " + t["instructions"]
         if t["type"] == "skill":
             return f"{t['skill']}:\n{self.run_job(t['skill'])}"
-        if self.budget.exhausted():
-            return PAUSED if self.budget.warn_once() else None
-        return f"Task #{t['id']}:\n{self.ask(t['instructions'])}"
+        name = self.budget.cfg.routes[0]["provider"]
+        if self.budget.pending or self.budget.usage(name)["level"] in ("low", "out"):
+            self.budget.defer("task", t["id"], name, str(t["created"]))
+            if self.budget.exhausted():
+                return PAUSED if self.budget.warn_once() else None
+            if not self.budget.pending and (state := self.budget.notice(name)):
+                return f"Model quota {state['level']}. Background work paused."
+            return None
+        self.budget.drop("task", t["id"])
+        try:
+            return f"Task #{t['id']}:\n{self.ask(t['instructions'])}"
+        except ProviderError as exc:
+            if exc.code == "plan_limit":
+                self.budget.defer("task", t["id"], name, str(t["created"]))
+                return "Model limit reached. Task queued." if self.budget.notice(name) else None
+            return str(exc)
 
 
 def recovery_notice(gap, missed, tz):

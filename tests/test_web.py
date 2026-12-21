@@ -134,7 +134,7 @@ class WebTests(unittest.TestCase):
             return self.call(path, "POST", {"text": "hola", "image": base64.b64encode(raw).decode()}, status)
 
         for raw in (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"RIFF0000WEBP", b"0000ftypheic"):
-            self.assertIn(b"HEIC" if raw.endswith(b"heic") else b"no puede ver", send(raw))
+            self.assertIn(b"heic" if raw.endswith(b"heic") else b"no_vision", send(raw))
             image = self.call(path)[-2]["image"]
             self.assertEqual(self.call("/api/images/" + image), raw)
         send(b"html", 415)
@@ -195,7 +195,8 @@ class WebTests(unittest.TestCase):
         self.call(path, "POST", {"text": "hola"}, 429)
         self.app.cfg.daily_limit = 20
         self.app.cfg.budget_calls = 2
-        self.call(path, "POST", {"text": "hola"}, 429)
+        self.assertIn(b"event: queued", self.call(path, "POST", {"text": "hola"}))
+        self.assertEqual(self.call("/api/usage")["queued"], 1)
 
     def test_session_restart_expiry_and_owner(self):
         self.pair()
@@ -290,7 +291,7 @@ class WebTests(unittest.TestCase):
         release = Event()
         self.addCleanup(release.set)
         with patch.object(auth, "login", side_effect=lambda: release.wait(2)), \
-                patch.object(auth, "status", return_value="Sin sesión"):
+                patch.object(auth, "session_code", return_value="login_needed"):
             self.call("/api/chatgpt/login", "POST")
             self.assertEqual(self.call("/api/chatgpt/status")["state"], "login")
             self.call("/api/chatgpt/logout", "POST", status=409)
@@ -312,7 +313,19 @@ class WebTests(unittest.TestCase):
         self.provider.answers = ["mal", '["a","b","c"]']
         task = {"client_id": 1, "task": "hooks"}
         self.assertEqual(self.call(root + "model", "POST", task)["items"], ["a", "b", "c"])
+        self.assertEqual(self.call(root + "model", "POST", task)["items"], ["a", "b", "c"])
         self.assertEqual(len(self.provider.calls), 2)
+        cfg.budget_calls = 2
+        ideas = {"client_id": 1, "task": "ideas"}
+        self.assertEqual(self.call(root + "model", "POST", ideas)["code"], "queued")
+        self.assertEqual(self.call("/api/usage")["queued"], 1)
+        self.provider.answers = ['["a","b","c","d","e"]']
+        cfg.budget_calls = 10
+        work = self.web.api.recover()
+        work(lambda callback: self.web.requests.put(callback))
+        self.web.requests.get(timeout=1)()
+        self.assertIsNone(self.web.api.recover())
+        self.assertEqual(len(self.provider.calls), 3)
         self.assertEqual(self.call(root + "posts"), [])
         self.call(root + "posts", "POST", {"client_id": 1, "type": "photo"})
         post = root + "posts/1"
@@ -326,13 +339,29 @@ class WebTests(unittest.TestCase):
         self.assertEqual(sum(r["reason"] == "Corregir" for r in history), 2)
         self.assertEqual(self.call("/api/approvals"), [])
 
+    def test_offline_notes_and_history(self):
+        self.pair()
+        self.app.cfg.routes = [{"provider": "none"}]
+        self.app.cfg.web["history_tokens"] = 10
+        self.call("/api/threads", "POST")
+        path = "/api/threads/1/messages"
+        for text in ("a"*100, "b"):
+            self.assertIn(b"no_model", self.call(path, "POST", {"text": text}))
+        self.assertEqual(len(self.call(path)), 2)
+        self.assertEqual(len(self.web.api.context("1")), 2)
+        self.assertEqual(self.call("/api/usage")["level"], "unknown")
+        self.assertEqual(self.provider.calls, [])
+        self.call("/api/modules", "PATCH", {"video": 1}, 400)
+        self.call("/api/modules", "PATCH", {"video": False})
+        self.call("/api/video", status=404)
+
     def test_codes(self):
         from homebird.providers.chatgpt import _failure
         self.pair()
         self.call("/api/threads", "POST")
         for failure, code in ((_failure(401), b"login_needed"), (_failure(403), b"plan_not_eligible"),
-                              (_failure(429), b"plan_limit"), (OSError("oculto"), b"offline"),
-                              (ValueError("oculto"), b"other")):
+                              (OSError("oculto"), b"offline"),
+                              (ValueError("oculto"), b"other"), (_failure(429), b"plan_limit")):
             self.provider.stream = Mock(side_effect=failure)
             body = self.call("/api/threads/1/messages", "POST", {"text": "hola"})
             self.assertIn(code, body)

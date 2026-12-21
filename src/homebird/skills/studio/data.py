@@ -1,7 +1,7 @@
 """Fechas locales ISO con hora. En horas ambiguas se requiere un desfase explícito."""
 import json
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from ...core.zones import zone as ZoneInfo
 
 STATES = ("idea", "draft", "ready", "client_ok", "published")
 CLIENT = dict(name="", handle="", activity="", tone="", language="", avoid=[],

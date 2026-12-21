@@ -6,7 +6,7 @@ from urllib.request import Request, build_opener
 
 from ..core import chatgpt_auth as auth
 from .base import Provider, ProviderError
-from .openai import _NoRedirect, _answer
+from .openai import _NoRedirect, _answer, limited
 
 
 def _failure(status, code=None):
@@ -84,7 +84,7 @@ class ChatGPT(Provider):
             return build_opener(_NoRedirect).open(req, timeout=self.timeout)
         except HTTPError as exc:
             exc.close()
-            raise _failure(exc.code) from None
+            raise limited(_failure(exc.code), exc.headers) from None
 
     def models(self, token=None):
         try:
@@ -108,7 +108,12 @@ class ChatGPT(Provider):
             raise ProviderError("ChatGPT · Fallo de conexión, credenciales o flujo inválido") from None
 
     def stream(self, messages, model="", images=()):
-        yield from self._stream(messages, model, images, {})
+        usage = {}
+        yield from self._stream(messages, model, images, usage)
+        parts = [usage.get(k) for k in ("input_tokens", "output_tokens")]
+        if usage.get("total_tokens") is None and all(type(n) is int and n >= 0 for n in parts):
+            return sum(parts)
+        return usage.get("total_tokens")
 
     def run(self, prompt, model=""):
         usage = {}

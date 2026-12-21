@@ -7,17 +7,36 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  zones:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zoneinfo
+          path: |
+            /usr/share/zoneinfo/UTC
+            /usr/share/zoneinfo/Europe/Madrid
+  test:
+    needs: zones
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        python: ["3.11", "3.12"]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.x"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: zoneinfo
+          path: ${{ runner.temp }}/zoneinfo
       - run: python -m unittest
+        env:
+          PYTHONUTF8: "1"
+          PYTHONTZPATH: ${{ runner.os == 'Windows' && format('{0}/zoneinfo', runner.temp) || '/usr/share/zoneinfo' }}
       - run: pip install -e . && python doctor.py --help
 
   gitleaks:

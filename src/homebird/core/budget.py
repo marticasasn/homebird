@@ -4,7 +4,7 @@ Counts model calls and tokens; when a provider reports no usage, it estimates fr
 The cost is only an estimate, from the price you set per provider (usd_per_mtok).
 """
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from .zones import zone as ZoneInfo
 
 from .db import get_setting, set_setting
 

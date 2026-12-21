@@ -16,7 +16,7 @@ class Config:
     allowed_users: list = field(default_factory=list)
     db_path: str = "homebird.db"
     workdir: str = "workdir"
-    timezone: str = "UTC"
+    timezone: str = "system"
     quiet_hours: str = "23:00-08:00"
     daily_limit: int = 200
     budget_calls: int = 20       # model answers per day (chat + tasks)
@@ -29,6 +29,7 @@ class Config:
     skills: list = field(default_factory=lambda: ["reminders"])
     skill_options: dict = field(default_factory=dict)
     provider_keys: dict = field(default_factory=dict, repr=False)
+    quota: dict = field(default_factory=dict)
     web: dict = field(default_factory=dict)
     video: dict = field(default_factory=dict)
 
@@ -68,6 +69,14 @@ def load(env=None, path=None):
     if "routes" in data:
         cfg.routes = data["routes"]
     cfg.providers = data.get("providers", {})
+    cfg.quota = data.get("quota", {})
+    reserve = cfg.quota.get("reserve", 20)
+    if type(reserve) is not int or not 0 <= reserve <= 100:
+        raise ValueError("quota.reserve")
+    for key in ("consent", "fallback_order"):
+        values = cfg.quota.get(key, [])
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise ValueError("quota."+key)
     cfg.web = data.get("web", {})
     cfg.video = data.get("video", {})
     cfg.skill_options = data.get("skill", {})

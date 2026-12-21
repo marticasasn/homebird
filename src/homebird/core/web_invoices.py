@@ -6,7 +6,7 @@ from dataclasses import asdict
 
 from ..skills.invoices import data, skill
 from . import router
-from .web_model import Generation
+from .web_model import Generation, scaled_image
 
 
 def parse(answer):
@@ -27,9 +27,10 @@ def extract(api, body, event):
     provider = api.app.providers.get(route["provider"])
     if ext == "pdf" or not getattr(provider, "accepts_images", False):
         raise Error(415)
-    api.check_limit()
+    api.check_limit(route["provider"])
     messages = [dict(role="system", content=prompt), dict(role="user", content=query)]
-    image = f"data:image/{ext};base64," + base64.b64encode(raw).decode()
+    mime, raw = scaled_image("image/"+ext, raw)
+    image = f"data:{mime};base64," + base64.b64encode(raw).decode()
     job = Generation(provider, route, messages, [image], event, parse)
     with api.db:
         api.db.execute("INSERT INTO jobs(ts,payload,status) VALUES(?, '{}', 'done')", (api.now(),))

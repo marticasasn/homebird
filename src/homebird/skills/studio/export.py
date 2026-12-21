@@ -26,6 +26,8 @@ def source(root, name):
     parts = name.split("/")
     if any(p in ("", ".", "..") for p in parts) or "\\" in name:
         raise ValueError("Ruta no permitida")
+    if os.name == "nt":
+        return windows_source(root, parts)
     fd = os.open(root, os.O_DIRECTORY)
     try:
         for part in parts[:-1]:
@@ -62,3 +64,22 @@ def export_post(ctx, payload):
                  "[ ] Publicar manualmente y actualizar estado\n")
     (folder / "checklist.txt").write_text(checklist, encoding="utf8")
     return str(folder)
+
+
+def windows_source(root, parts):
+    path = root
+    for part in parts:
+        reserved = os.path.isreserved(part) if hasattr(os.path, "isreserved") else Path(part).is_reserved()
+        if ":" in part or part.rstrip(" .") != part or reserved:
+            raise ValueError("invalid_path")
+        path /= part
+        if getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("invalid_path")
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or not path.resolve().is_relative_to(root):
+        raise ValueError("invalid_media")
+    stream = path.open("rb")
+    if not os.path.samestat(info, os.fstat(stream.fileno())):
+        stream.close()
+        raise ValueError("media_changed")
+    return stream

@@ -262,6 +262,16 @@ def logout():
             _clear(db, label, data)
 
 
+def session_code():
+    db = paths.read_private(_path())
+    data = json.loads(db.get(db.get("active"), "{}"))
+    if not data.get("access_token"):
+        return "login_needed"
+    if DIRECT not in data.get("scope", "").split():
+        return "plan_not_eligible"
+    return "expired" if data.get("expires", 0) <= time.time() else "authorized"
+
+
 def status():
     db = paths.read_private(_path())
     if not db:
