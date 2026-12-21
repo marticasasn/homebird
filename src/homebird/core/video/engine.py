@@ -3,9 +3,16 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextvars import ContextVar
 from pathlib import Path
 
+from .capabilities import filters, font
+
 from .plan import OUTPUT, captions, cuts, length, read_srt, validate
+
+
+stop = ContextVar("video_stop", default=None)
+private = ContextVar("video_private", default=False)
 
 
 def programs():
@@ -15,6 +22,7 @@ def programs():
 
 
 def run(args, cwd=None, cancel=None, progress=None, duration=1):
+    cancel = cancel or stop.get()
     with subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
@@ -40,15 +48,19 @@ def source(file):
     path = Path(file).resolve(strict=True)
     if not path.is_file():
         raise ValueError("Se necesita un archivo local")
-    return ["-protocol_whitelist", "file", "-i", str(path)]
+    formats = ["-format_whitelist", "mov,matroska,webm,mp3,wav,flac,aac,ogg"] if private.get() else []
+    return formats + ["-protocol_whitelist", "file", "-i", str(path)]
 
 
 def probe(file):
-    out, _ = run(["ffprobe", "-v", "error", "-show_streams", "-show_format",
+    out, _ = run(["ffprobe", "-v", "error", "-show_entries",
+                  "stream=codec_type,width,height,duration,color_transfer,avg_frame_rate,r_frame_rate:"
+                  "stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation:format=duration",
                   "-of", "json", *source(file)])
     data = json.loads(out)
     streams = data["streams"]
-    v = next((s for s in streams if s["codec_type"] == "video"), None)
+    v = next((s for s in streams if s["codec_type"] == "video"
+              and not s.get("disposition", {}).get("attached_pic")), None)
     if not v:
         raise ValueError("El archivo no contiene vídeo")
     rotation = next((s["rotation"] for s in v.get("side_data_list", []) if "rotation" in s),
@@ -71,13 +83,18 @@ def intervals(file, info):
     return cuts(d, zip(map(float, starts), map(float, ends+[d])))
 
 
-def transcribe(file, model, tmp):
+def transcribe(file, model, tmp, language="auto"):
     cli = shutil.which("whisper-cli") or shutil.which("whisper-cpp")
     if not cli or not Path(model).is_file():
         raise ValueError("Instala whisper-cli y configura un modelo local o usa --srt.")
     run(["ffmpeg", *source(file), "-vn", "-ar", "16000", "-ac", "1", "audio.wav"], tmp)
-    run([cli, "-m", str(Path(model).resolve()), "-f", "audio.wav", "-osrt", "-of", "words"], tmp)
+    run([cli, "-l", language, "-m", str(Path(model).resolve()), "-f", "audio.wav", "-osrt", "-of", "words"], tmp)
     return read_srt(Path(tmp)/"words.srt")
+
+
+def poster(file, dest):
+    run(["ffmpeg", "-n", "-loglevel", "error", *source(file), "-an",
+         "-vf", "scale=640:-2", "-frames:v", "1", str(dest)])
 
 
 def sheet(infos, dest):
@@ -95,20 +112,22 @@ def sheet(infos, dest):
         dest.hardlink_to(Path(tmp)/"sheet.jpg")
 
 
-def draft(files, dest, srt=None, model=None):
+def draft(files, dest, srt=None, model=None, language="auto", progress=None):
     programs()
     infos = {str(Path(f).resolve()): probe(f) for f in files}
     if srt and len(infos) != 1:
         raise ValueError("Usa --srt con un único vídeo de origen")
     clips, cues = [], {}
-    for file, info in infos.items():
+    for index, (file, info) in enumerate(infos.items(), 1):
         for a, b in intervals(file, info):
             clips.append({"file": file, "in": a, "out": b, "focus": [.5, .5], "speed": 1})
         if srt:
             cues[file] = read_srt(Path(srt))
         elif model and info["audio"]:
             with tempfile.TemporaryDirectory() as tmp:
-                cues[file] = transcribe(file, model, tmp)
+                cues[file] = transcribe(file, model, tmp, language)
+        if progress:
+            progress(index/(len(infos)+1))
     p = dict(clips=clips, subtitles=bool(cues), style="white", title="", music=None,
              output=OUTPUT.copy())
     validate(p, {f: i["duration"] for f, i in infos.items()})
@@ -143,21 +162,36 @@ def mix(m, index, filters):
     return "[mixed]"
 
 
+def effects(p, infos):
+    available = filters()
+    if any(infos[c["file"]]["hdr"] for c in p["clips"]):
+        for key in ("zscale", "tonemap"):
+            if not available[key]:
+                raise ValueError("Falta filtro " + key)
+    overlay = "null"
+    if p["title"] or p["subtitles"]:
+        if not (available["ass"] or available["subtitles"]):
+            raise ValueError("Falta filtro ass")
+        overlay = ("ass" if available["ass"] else "subtitles") + "=overlay.ass"
+    return overlay, "loudnorm=I=-14:TP=-1.5:LRA=11," if available["loudnorm"] else ""
+
+
 def command(p, infos, preview):
     w, h = (360, 640) if preview else (1080, 1920)
     args = ["ffmpeg", "-n", "-loglevel", "error", "-progress", "pipe:1"]
+    overlay, normalize = effects(p, infos)
     filters = []
     n = len(p["clips"])
     for i, c in enumerate(p["clips"]):
         args += ["-ss", str(c["in"]), "-t", str(c["out"]-c["in"]), *source(c["file"])]
         filters.extend(segment(i, c, infos[c["file"]], w, h))
     inputs = "".join(f"[v{i}][a{i}]" for i in range(n))
-    filters += [inputs+f"concat=n={n}:v=1:a=1[picture][voice]", "[picture]ass=overlay.ass[v]"]
+    filters += [inputs+f"concat=n={n}:v=1:a=1[picture][voice]", f"[picture]{overlay}[v]"]
     if p["music"]:
         args += ["-stream_loop", "-1", *source(p["music"]["file"])]
     # loudnorm puede devolver valores no finitos con silencio absoluto.
     audio = mix(p["music"], n, filters)
-    filters.append(audio+"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+    filters.append(audio+normalize+"aresample=48000,"
                    "aeval='if(lt(abs(val(ch)),10),val(ch),0)':c=stereo[a]")
     return args+["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
                  "-c:v", "libx264", "-preset", "ultrafast" if preview else "veryfast",
@@ -189,7 +223,7 @@ def render(project, dest, preview=False, progress=None, cancel=None):
     if shutil.disk_usage(dest.parent).free < (32 + duration*(1 if preview else 8))*1024**2:
         raise ValueError("Espacio insuficiente para exportar")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        (Path(tmp)/"overlay.ass").write_text(captions(p, project["transcripts"]), encoding="utf8")
+        (Path(tmp)/"overlay.ass").write_text(captions(p, project["transcripts"], font(project.get("font"))), encoding="utf8")
         run(command(p, infos, preview), tmp, cancel, progress, duration)
         file = Path(tmp)/"result.mp4"
         result = check(file, duration, preview, cancel)

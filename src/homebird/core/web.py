@@ -52,6 +52,8 @@ class API:
         self.owner = app.auth.owner if app.auth.owner is not None else 0
         self.folder = Path(app.cfg.db_path).parent / "attachments"
         self.display, self.attempts = display, []
+        from .web_video import Videos
+        self.video = Videos(self)
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS devices(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, digest TEXT UNIQUE, expires INTEGER, owner INTEGER);
@@ -124,6 +126,8 @@ class API:
             return self.issue()
         if path.startswith("/api/chatgpt/"):
             return self.session(method, path.removeprefix("/api/chatgpt/"))
+        if path == "/api/video" or path.startswith("/api/video/"):
+            return self.video.request(method, path, data)
         if path.startswith("/api/studio/"):
             return studio(self, method, path.removeprefix("/api/studio/"), data, event)
         if path == "/api/devices" and method == "GET":

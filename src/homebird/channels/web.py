@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from queue import Empty, Full, Queue
 
 from .base import Channel
+from .video_http import CHUNK, Media, Upload, check_chunk
 from ..core.web import API, Error, YEAR
 
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Homebird</title>
@@ -58,18 +59,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def headers_for(self, status, mime, cookie=None):
+    def headers_for(self, status, mime, cookie=None, extra=None):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
-                         "connect-src 'self'; img-src 'self'; frame-ancestors 'none'; "
+                         "media-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; "
                          "base-uri 'none'; form-action 'none'")
         if cookie:
             secure = "; Secure" if self.secure else ""
             self.send_header("Set-Cookie", f"{self.key}={cookie}; Path=/; Max-Age={YEAR}; "
                              f"HttpOnly; SameSite=Strict{secure}")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
         self.end_headers()
 
     def check(self):
@@ -87,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
         if "Transfer-Encoding" in self.headers or len(lengths) != 1 or not lengths[0].isdigit():
             raise Error(400)
         size = int(lengths[0])
+        if self.command == "POST" and CHUNK.fullmatch(self.path):
+            return check_chunk(self, size)
         if size > (12 << 20 if self.path.endswith("/messages") else 65536):
             raise Error(413)
         if not size:
@@ -131,6 +136,10 @@ class Handler(BaseHTTPRequestHandler):
         status = 200
         try:
             result = self.handle_api()
+            if isinstance(result, Upload):
+                result = result.receive(self.rfile)
+            if isinstance(result, Media):
+                return result.send(self)
         except (ConnectionError, TimeoutError):
             return  # El trabajador conserva la generación aunque se cierre el navegador.
         except Error as exc:
@@ -144,8 +153,11 @@ class Handler(BaseHTTPRequestHandler):
             mime, body = result
         else:
             mime, body = "application/json", json.dumps(result).encode()
-        self.headers_for(status, mime, self.cookie)
-        self.wfile.write(body)
+        try:
+            self.headers_for(status, mime, self.cookie)
+            self.wfile.write(body)
+        except (ConnectionError, TimeoutError):
+            return
 
     do_GET = do_POST = do_DELETE = do_PATCH = respond
 
@@ -160,6 +172,7 @@ class Web(Channel):
         port = self.cfg.web.get("port", 8765)
         allowed = origins(port, self.cfg.web.get("origin"))
         self.api = API(app, display)
+        self.api.video.dispatch = lambda callback: self.requests.put((callback, Queue()))
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         if port == 0:
             allowed = origins(self.server.server_port, self.cfg.web.get("origin"))

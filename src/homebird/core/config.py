@@ -30,6 +30,7 @@ class Config:
     skill_options: dict = field(default_factory=dict)
     provider_keys: dict = field(default_factory=dict, repr=False)
     web: dict = field(default_factory=dict)
+    video: dict = field(default_factory=dict)
 
 
 def parse_users(raw):
@@ -68,5 +69,6 @@ def load(env=None, path=None):
         cfg.routes = data["routes"]
     cfg.providers = data.get("providers", {})
     cfg.web = data.get("web", {})
+    cfg.video = data.get("video", {})
     cfg.skill_options = data.get("skill", {})
     return cfg

@@ -1,0 +1,144 @@
+import json
+import unittest
+from queue import Queue
+from unittest.mock import patch
+
+from homebird.channels.web import Handler
+from homebird.channels.video_http import interval
+from homebird.core.video import engine
+from homebird.core.video.plan import OUTPUT
+from homebird.core.web_video import Videos
+from tests import test_web
+
+
+class VideoWeb(unittest.TestCase):
+    setUp = test_web.WebTests.setUp
+    pair = test_web.WebTests.pair
+    process = test_web.WebTests.process
+    call = test_web.WebTests.call
+
+    def project(self):
+        self.pair()
+        self.call("/api/video", "POST", {"language": "es"})
+        self.path = "/api/video/1"
+        self.call(self.path+"/files", "POST", {"size": 6})
+        self.video = self.web.api.video
+        self.queue = Queue()
+        self.video.dispatch = self.queue.put
+
+    def chunk(self, offset, raw, status=200, csrf="1", number=1, declared=None):
+        headers = (f"POST {self.path}/files/{number}/{offset} HTTP/1.1\r\nHost: {self.host}\r\n"
+                   f"Origin: http://{self.host}\r\nCookie: {self.cookie}\r\nX-Homebird: {csrf}\r\n"
+                   "Content-Type: application/octet-stream\r\n"
+                   f"Content-Length: {declared or len(raw)}\r\n\r\n")
+        sock = test_web.Socket(headers.encode()+raw)
+        Handler(sock, ("local", 0), self.server)
+        self.assertEqual(int(sock.output.getvalue().split()[1]), status)
+
+    def test_full_part_after_restart(self):
+        self.project()
+        with patch("shutil.disk_usage") as usage:
+            usage.return_value.free = 0
+            self.chunk(0, b"abc", 507)
+        folder = next(self.video.root.iterdir())
+        (folder/"1.part").write_bytes(b"abcdef")
+        self.assertEqual(self.call(self.path)["files"][0]["offset"], 5)
+        with patch.object(engine, "probe", return_value={"duration": 2}):
+            self.chunk(5, b"g")
+        self.assertEqual((folder/"1").read_bytes(), b"abcdeg")
+
+    def test_resume(self):
+        self.project()
+        self.chunk(0, b"abc", 403, csrf="0")
+        self.chunk(0, b"abc", 413, declared=9 << 20)
+        self.chunk(0, b"abc", 400, declared=5)
+        self.assertEqual(self.call(self.path)["files"][0]["offset"], 3)
+        self.chunk(0, b"abc", 409)
+        with patch.object(engine, "probe", side_effect=ValueError):
+            self.chunk(3, b"def", 422)
+        self.assertEqual(self.call(self.path)["files"][0]["offset"], 0)
+        self.cookie = ""
+        self.chunk(0, b"abc", 401)
+
+    def draft(self):
+        self.project()
+        with patch.object(engine, "probe", return_value={"duration": 2}):
+            self.chunk(0, b"abcdef")
+
+        def fake(files, dest, **kw):
+            self.assertEqual(kw["language"], "es")
+            dest.write_bytes(b"jpeg")
+            f = files[0]
+            clip = {"file": f, "in": 0, "out": 2, "speed": 1, "focus": [.5, .5]}
+            return dict(sources={f: dict(duration=2)}, transcripts={f: [[0, 1, "Hola"]]},
+                        plan=dict(clips=[clip], title="", style="white", subtitles=True,
+                                  music=None, output=OUTPUT))
+        with patch.object(engine, "poster"), patch.object(engine, "draft", fake):
+            self.call(self.path+"/analyse", "POST")
+            self.queue.get(timeout=3)()
+        return self.call(self.path)
+
+    def test_edit(self):
+        p = self.draft()
+        self.assertEqual(p["state"], "draft")
+        self.call(self.path+"/files", "POST", dict(audio=True, size=1))
+        with patch.object(engine, "run", return_value=(b"audio", "")):
+            self.chunk(0, b"x", number=2)
+        music = dict(file="2", volume=.3, ducking=True)
+        edit = dict(cues=[dict(file="1", index=0, text="Adiós")], music=music, style="yellow",
+                    title="Mar", subtitles=False, clips=[dict(p["plan"]["clips"][0], out=1)])
+        result = self.call(self.path, "PATCH", edit)
+        self.assertEqual(result["transcripts"]["1"][0][2], "Adiós")
+        self.assertEqual(result["plan"]["music"], music)
+        self.call(self.path, "PATCH", dict(music=dict(music, file="../otro")), 400)
+        self.assertEqual(self.call(self.path+"/undo", "POST")["plan"], p["plan"])
+
+    def test_model(self):
+        p = self.draft()
+        self.provider.accepts_images = True
+        bad = json.dumps(dict(p["plan"], music=dict(file="2", volume=.2, ducking=True)))
+        with patch.object(self.provider, "stream", side_effect=[["invalid"], [bad]]) as stream:
+            self.call(self.path+"/model", "POST", dict(wish="Recorta"))
+            for _ in range(2):
+                self.queue.get(timeout=3)()
+            self.assertTrue(stream.call_args.kwargs["images"][0].startswith("data:image/jpeg"))
+        result = self.call(self.path)
+        self.assertEqual(result["error"], "invalid_plan_kept")
+        self.assertEqual(result["plan"], p["plan"])
+        self.assertEqual(self.web.api.pending, 0)
+        self.provider.accepts_images = False
+        self.provider.answers = [json.dumps(dict(p["plan"], title="Mar"))]
+        self.call(self.path+"/model", "POST", dict(wish="Pon título"))
+        self.queue.get(timeout=3)()
+        self.assertEqual(self.call(self.path)["plan"]["title"], "Mar")
+
+    def test_cancel_restart_and_range(self):
+        self.draft()
+        with patch.object(engine, "render", lambda p, path, *args: path.write_bytes(b"abcdef")):
+            self.call(self.path+"/render", "POST")
+            callback = self.queue.get(timeout=3)
+            self.call(self.path+"/preview", "POST", status=409)
+            self.call(self.path+"/cancel", "POST")
+            callback()
+            self.assertEqual(self.call(self.path)["error"], "cancelled")
+            self.call(self.path+"/render", "POST")
+            self.queue.get(timeout=3)()
+            body = self.call(self.path+"/final", extra="Range: bytes=1-3\r\n", status=206)
+            self.assertEqual(body, b"bcd")
+            self.assertIn("Content-Range: bytes 1-3/6", self.headers)
+            self.call(self.path+"/download", extra="Range: bytes=6-\r\n", status=416)
+            self.assertEqual(interval("bytes=-2", 6), (4, 5))
+            self.call(self.path+"/preview", "POST")
+            self.queue.get(timeout=3)
+            self.web.api.video = Videos(self.web.api)
+            self.assertEqual(self.call(self.path)["error"], "interrupted")
+
+    def test_filters(self):
+        caps = dict(ass=False, subtitles=False, loudnorm=False, tonemap=False, zscale=False)
+        with patch.object(engine, "filters", return_value=caps):
+            p = dict(clips=[dict(file="a")], title="", subtitles=False)
+            self.assertEqual(engine.effects(p, {"a": dict(hdr=False)}), ("null", ""))
+            with self.assertRaisesRegex(ValueError, "zscale"):
+                engine.effects(p, {"a": dict(hdr=True)})
+            with self.assertRaisesRegex(ValueError, "ass"):
+                engine.effects(dict(p, title="Mar"), {"a": dict(hdr=False)})

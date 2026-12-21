@@ -9,6 +9,8 @@ from .engine import draft, render
 def cli(argv):
     parser = argparse.ArgumentParser(prog="homebird video")
     commands = parser.add_subparsers(dest="action", required=True)
+    caps = commands.add_parser("capabilities")
+    caps.add_argument("--config", type=Path)
     first = commands.add_parser("draft")
     first.add_argument("files", nargs="+")
     first.add_argument("-o", type=Path, default=Path("reel.json"))
@@ -23,6 +25,11 @@ def cli(argv):
         sub.add_argument("-o", default=name+".mp4")
     args = parser.parse_args(argv)
     try:
+        if args.action == "capabilities":
+            from .capabilities import capabilities
+            cfg = tomllib.loads(args.config.read_text()) if args.config else {}
+            print(json.dumps(capabilities(cfg.get("video", {}))))
+            return
         if args.action == "draft":
             create(args)
         else:

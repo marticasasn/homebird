@@ -107,7 +107,7 @@ def dialogue(a, b, text, alignment):
                + r"{\an" + str(alignment) + "}" + page)
 
 
-def captions(p, cues):
+def captions(p, cues, font="Sans"):
     color = "FFFFFF" if p["style"] == "white" else "00FFFF"
     lines = [f"""[Script Info]
 ScriptType: v4.00+
@@ -115,7 +115,7 @@ PlayResX: 1080
 PlayResY: 1920
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,58,&H00{color},&HFFFFFF,&H000000,&H000000,-1,0,0,0,100,100,0,0,1,4,0,2,110,180,430,1
+Style: Default,{font},58,&H00{color},&HFFFFFF,&H000000,&H000000,-1,0,0,0,100,100,0,0,1,4,0,2,110,180,430,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"""]
     lines.extend(dialogue(0, 3, p["title"], 8))

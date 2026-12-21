@@ -66,3 +66,53 @@ Requiere la habilidad studio habilitada (404 si falta). Los cambios explícitos 
 | POST /api/studio/posts/{id}/status | `{status,reason?}` | Publicación actualizada. Avanza un paso en idea → draft → ready → client_ok → published. Volver de ready o client_ok a draft exige motivo de hasta 1000 caracteres. published queda cerrado |
 | POST /api/studio/posts/{id}/export | `{}` | Propuesta `{id,hash,skill,action,preview,expires_at}`. Solo se copia al aprobar. 400 si faltan directorios válidos o la vista previa supera 3600 caracteres |
 | POST /api/studio/model | `{task,client_id,text?}` | `{items:[...]}` con ideas (5), hooks (3), captions (3) o rewrite (1). Un reintento por JSON inválido. Sin guardado automático. HTTP 200 con `{error:codigo}` de proveedor o other si falla la validación final. 429 si se agota el presupuesto o límite diario |
+
+## Vídeo
+
+Todas las rutas requieren la sesión del propietario y los controles comunes de Host, Origin y X-Homebird. Solo los bloques usan un cuerpo binario. Las demás escrituras usan JSON con el límite habitual de 64 KiB.
+
+| Método y ruta | Cuerpo | Resultado |
+|---|---|---|
+| GET /api/video/capabilities | — | Disponibilidad de ffmpeg, ffprobe, whisper y model (booleanos), filters por nombre, font, max_bytes y chunk_bytes |
+| GET /api/video | — | Lista de proyectos |
+| POST /api/video | `{client_id?,post_id?,language?}` | Proyecto nuevo. El post determina el cliente. Idioma de Whisper de dos o tres letras en minúsculas o `auto` por defecto |
+| GET /api/video/{id} | — | Proyecto con estado, progreso y posiciones de subida |
+| POST /api/video/{id}/files | `{size,audio?}` | Reserva lógica de un archivo. Tamaño total en bytes, audio=true para música. El último elemento de files contiene el identificador asignado |
+| POST /api/video/{id}/files/{file}/{offset} | Bloque con Content-Length y application/octet-stream | `{offset,ready}` con la siguiente posición en bytes. El último bloque valida el archivo mediante ffprobe |
+| POST /api/video/{id}/analyse | `{}` | Inicia el borrador cuando todos los vídeos están listos |
+| POST /api/video/{id}/model | `{wish}` | Pide un cambio de hasta 4000 caracteres al proveedor configurado. Envía el plan, las transcripciones y, si admite imágenes, la hoja de contactos JPEG |
+| PATCH /api/video/{id} | Cambios parciales descritos abajo | Proyecto editado |
+| POST /api/video/{id}/undo | `{}` | Recupera la última versión de plan y subtítulos |
+| POST /api/video/{id}/preview | `{}` | Inicia MP4 de 360 × 640 |
+| POST /api/video/{id}/render | `{}` | Inicia MP4 de 1080 × 1920 a 30 fps |
+| POST /api/video/{id}/cancel | `{}` | Solicita cancelación del trabajo activo. Consultar el proyecto hasta que termine |
+| GET /api/video/{id}/poster | — | JPEG del primer vídeo |
+| GET /api/video/{id}/preview | — | Vista previa video/mp4 |
+| GET /api/video/{id}/final | — | Resultado video/mp4 |
+| GET /api/video/{id}/download | — | Resultado como adjunto video.mp4 |
+| POST /api/video/{id}/attach | `{}` | Copia el resultado en media_dir y devuelve el post actualizado. Requiere Studio configurado, post vinculado en idea o draft y directorios de exportación válidos. La exportación sigue requiriendo aprobación |
+
+El proyecto devuelve id, client_id, post_id, language, files, state, progress (0 a 1), error, plan y referencias opacas poster, preview y final (null hasta estar disponibles). Usar siempre las rutas GET de la tabla. Los medios admiten un rango de bytes, también abierto o sufijo, con 206 y Content-Range. Un rango imposible o múltiple da 416.
+
+Cada archivo tiene `{id,size,audio,offset,ready}`. Enviar en serie hasta 8 MiB por bloque, desde cero. Tras una interrupción o 409, volver a consultar el proyecto y continuar desde offset si ready es falso. Se admiten hasta 20 archivos por proyecto. Añadir los vídeos antes del análisis. La música se puede añadir después. El servidor comprueba el espacio al registrar y al recibir bloques (507 si falta). Un archivo inválido devuelve 422 y vuelve a offset cero. Usar vídeo MOV/MP4 o Matroska/WebM y audio con pista reconocible, por ejemplo MP3, WAV, FLAC o M4A. El navegador nunca elige rutas.
+
+El estado inicial es uploading. Las operaciones asíncronas devuelven el proyecto en analysing (análisis o modelo) o rendering (previa o final). Consultar GET hasta draft, done o failed. Solo se admite un trabajo a la vez. Un conflicto de estado, posición incorrecta o historial vacío devuelve 409. Se aplican los límites del modelo (429). Cada edición válida invalida las salidas anteriores. Los códigos de error estables son `cancelled`, `interrupted` tras reinicio, `analyse_failed`, `model_failed`, `preview_failed`, `render_failed`, `missing_ass`, `missing_zscale`, `missing_tonemap` e `invalid_plan_kept`. Este último indica que se conserva el plan anterior tras una respuesta inválida y un reintento si queda presupuesto.
+
+Después del análisis, sources contiene metadatos por identificador de archivo y transcripts contiene listas de `[inicio,fin,texto]` en segundos del original. PATCH acepta cualquier subconjunto del ejemplo. clips sustituye la secuencia completa, music admite null y cues corrige índices desde cero. Los identificadores son cadenas. Se requiere entre 1 y 100 clips, mínimo 0,1 s por corte, focus entre 0 y 1, speed entre 0,5 y 2, volumen entre 0 y 1, título de hasta 90 caracteres y estilo white o yellow.
+
+```json
+{
+  "clips": [{"file":"1","in":0.2,"out":2,"focus":[0.5,0.5],"speed":1}],
+  "title":"En la playa",
+  "subtitles":true,
+  "style":"white",
+  "cues":[{"file":"1","index":0,"text":"Buenos días"}],
+  "music":{"file":"2","volume":0.2,"ducking":true}
+}
+```
+
+### Instalación y diagnóstico
+
+En la sección TOML `[video]` se pueden definir `max_bytes` (4294967296 por archivo por defecto), `font` (familia instalada) y `model` (ruta local del modelo de whisper.cpp). Sin modelo se omite la transcripción. La fuente automática usa Helvetica en macOS y fontconfig o Sans en otros sistemas. Ejecutar `homebird video capabilities --config config.toml` con el mismo entorno del servicio.
+
+La [fórmula básica de Homebrew](https://formulae.brew.sh/formula/ffmpeg) puede carecer de libass y zimg. [ffmpeg-full](https://formulae.brew.sh/formula/ffmpeg-full) incluye ambas dependencias. Instalar con `brew install ffmpeg-full`, anteponer `$(brew --prefix ffmpeg-full)/bin` al PATH del servicio y reiniciarlo. Al arrancar se comprueban los filtros disponibles. Sin ass se intenta subtitles. Si faltan ambos, desactivar subtítulos y quitar el título. HDR necesita zscale y tonemap para convertir a SDR. Sin loudnorm la salida conserva la mezcla sin normalización de sonoridad.
