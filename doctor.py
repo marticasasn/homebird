@@ -71,6 +71,15 @@ def check(env_path=".env", config_path=None, environ=None, is_root=None):
     default_config, data_dir = paths.defaults(env)
     config_path = config_path or default_config
     keyfile = paths.keys_path(env)
+    session = keyfile.with_name("chatgpt.json")
+    try:
+        if session.exists() or session.is_symlink():
+            paths.read_private(session)
+            if any((p / ".git").exists() for p in session.resolve().parents):
+                raise ValueError
+            out.append(("OK", "chatgpt.json privado"))
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        out.append(("FAIL", "Revisa chatgpt.json, su ubicación, propietario y permisos 0600"))
     keys = {}
     try:
         if keyfile.exists() or keyfile.is_symlink():

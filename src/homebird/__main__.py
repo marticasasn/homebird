@@ -10,6 +10,9 @@ from .core.app import App
 
 
 def main():
+    if sys.argv[1:2] == ["chatgpt"]:
+        from .core.chatgpt_auth import cli
+        return cli(sys.argv[2:])
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     cfg = config.load()
     if not cfg.token:

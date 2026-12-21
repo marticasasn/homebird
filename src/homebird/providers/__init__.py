@@ -1,6 +1,7 @@
 import os
 
 from .claude_cli import ClaudeCli
+from .chatgpt import ChatGPT
 from .fake import FakeProvider
 from .ollama import Ollama
 from .openai import OpenAI, PROFILES
@@ -16,6 +17,7 @@ def build(cfg):
             env[name] = keys[name]
     return {"claude_cli": ClaudeCli(cfg.workdir, opts.get("claude_cli"), environ=env),
             "ollama": Ollama(opts.get("ollama")),
+            "chatgpt": ChatGPT(opts.get("chatgpt")),
             **{name: OpenAI(opts.get(name), name, keys) for name in PROFILES}}
 
 

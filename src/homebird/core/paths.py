@@ -46,7 +46,10 @@ def validate(values):
 
 
 def read_keys(env):
-    path = keys_path(env)
+    return read_private(keys_path(env))
+
+
+def read_private(path):
     try:
         info = path.lstat()
     except FileNotFoundError:
@@ -66,6 +69,10 @@ def read_keys(env):
 def write_keys(values, env=None):
     """Atomically replace all keys. Restrict access before writing any bytes."""
     path = keys_path(os.environ if env is None else env)
+    write_private(path, values)
+
+
+def write_private(path, values):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as f:
         if os.name == "nt":

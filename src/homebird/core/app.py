@@ -111,6 +111,8 @@ class App:
             out = provider.run(prompt, route.get("model", ""))
             return out
         except ProviderError:
+            if name == "chatgpt":
+                raise
             raise ProviderError(provider_help(name)) from None
         finally:
             self.budget.record(name, prompt, out)
