@@ -162,11 +162,13 @@ class API(WebQuota):
             return self.threads(method, data)
         if method == "GET" and (m := re.fullmatch(r"/api/images/([a-f0-9]{32}\.(?:jpeg|png|webp|heic))", path)):
             return self.image(m[1])
-        m = re.fullmatch("/api/threads/(0|[1-9][0-9]*)(/messages|/stop)?", path)
+        m = re.fullmatch("/api/threads/(0|[1-9][0-9]*)(/messages|/stop|/queue)?", path)
         if not m or not self.rows("SELECT id FROM threads WHERE id=?", m[1]):
             raise Error(404)
         if m[2] == "/stop" and method == "POST":
             return self.stop(m[1])
+        if m[2] == "/queue" and method == "GET":
+            return self.parked(m[1])
         if m[2] == "/messages":
             if method == "GET":
                 with self.db:

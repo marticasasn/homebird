@@ -27,6 +27,14 @@ class WebQuota:
         event("queued", dict(state, code="plan_limit", choices=list(self.choices(name, image))))
         event("done", {"queued": True})
 
+    def parked(self, tid):
+        """Is this thread's request waiting for the quota? Lets a reloaded page show the same choices as the live stream."""
+        rows = self.rows("SELECT provider, payload FROM deferred WHERE kind='web' AND id=?", tid)
+        if not rows:
+            return dict(parked=False)
+        name, (route, image) = rows[0]["provider"], json.loads(rows[0]["payload"])
+        return dict(self.app.budget.usage(name), parked=True, choices=list(self.choices(name, image)))
+
     def resume(self, tid, event, selected=None):
         from .web import Error
         rows = self.rows("SELECT * FROM deferred WHERE kind='web' AND id=?", tid)

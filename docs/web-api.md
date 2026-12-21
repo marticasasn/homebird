@@ -22,7 +22,7 @@ Los errores HTTP devuelven `{"error":400}` con el número correspondiente. En to
 | GET /api/devices | — | Lista de `{id,name,expires}` de la cuenta |
 | DELETE /api/devices/{id} | — | `{}` revoca el dispositivo |
 | POST /api/chatgpt/login | `{}` | `{state:"login"}` inicia OAuth en el navegador del Mac. 403 desde HTTPS remoto, 409 si hay otra operación |
-| GET /api/chatgpt/status | — | `{state,status}` con estado de operación (idle, login, logout, done, error) y descripción de sesión sin credenciales |
+| GET /api/chatgpt/status | — | `{state,status}` con estado de operación (idle, login, logout, done, error) y `status` como código de sesión: authorized, login_needed o plan_not_eligible |
 | POST /api/chatgpt/logout | `{}` | `{state:"logout"}` inicia revocación y cierre. 409 si hay otra operación. Si termina en error, verifica la desconexión en ChatGPT |
 
 ## Conversaciones y avisos
@@ -36,6 +36,7 @@ Los errores HTTP devuelven `{"error":400}` con el número correspondiente. En to
 | GET /api/threads/{id}/messages | — | Lista cronológica de `{id,thread,role,text,image,created,interrupted,buttons}`. Marca leído. buttons contiene JSON serializado o null |
 | POST /api/threads/{id}/messages | `{text,image?}` | Flujo SSE descrito abajo. 405 en Homebird, 409 si ocupado, 429 por límite diario o presupuesto, 415 si imagen desconocida |
 | POST /api/threads/{id}/stop | `{}` | `{}` guarda lo generado con interrupted=1. 409 si no hay generación |
+| GET /api/threads/{id}/queue | — | `{parked:false}` o `{parked:true,...uso,choices}`: la petición de ese hilo espera a la cuota (mismos campos que el evento `queued`). Permite mostrarla tras recargar. Se cancela con stop |
 | GET /api/images/{nombre} | — | Bytes con tipo image/jpeg, image/png, image/webp o image/heic. Usa el nombre recibido en image |
 | GET /api/tasks | — | Lista de tareas programadas con su configuración y estado |
 | GET /api/approvals | — | Lista pendiente de `{id,skill,action,preview,payload_hash,expires_at}` |
@@ -119,3 +120,5 @@ Después del análisis, sources contiene metadatos por identificador de archivo 
 En la sección TOML `[video]` se pueden definir `max_bytes` (4294967296 por archivo por defecto), `font` (familia instalada) y `model` (ruta local del modelo de whisper.cpp). Sin modelo se omite la transcripción. La fuente automática usa Helvetica en macOS y fontconfig o Sans en otros sistemas. Ejecutar `homebird video capabilities --config config.toml` con el mismo entorno del servicio.
 
 La [fórmula básica de Homebrew](https://formulae.brew.sh/formula/ffmpeg) puede carecer de libass y zimg. [ffmpeg-full](https://formulae.brew.sh/formula/ffmpeg-full) incluye ambas dependencias. Instalar con `brew install ffmpeg-full`, anteponer `$(brew --prefix ffmpeg-full)/bin` al PATH del servicio y reiniciarlo. Al arrancar se comprueban los filtros disponibles. Sin ass se intenta subtitles. Si faltan ambos, desactivar subtítulos y quitar el título. HDR necesita zscale y tonemap para convertir a SDR. Sin loudnorm la salida conserva la mezcla sin normalización de sonoridad.
+
+<!-- M5: las pantallas estáticas (`src/homebird/web/`) se sirven desde la lista cerrada `FILES` de `channels/web.py`, con CSP estricta (`style-src 'self'`, sin `unsafe-inline`). -->

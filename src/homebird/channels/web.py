@@ -6,91 +6,42 @@ import threading
 import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from queue import Empty, Full, Queue
 
 from .base import Channel
 from .video_http import CHUNK, Media, Upload, check_chunk
 from ..core.web import API, Error, YEAR
 
-PAGE = b"""<!doctype html><meta charset=utf-8><title>Homebird</title>
-<input id=code placeholder=Codigo><button id=pair>Vincular</button>
-<input id=msg placeholder=Mensaje><button id=send>Enviar</button>
-<pre id=output></pre><div id=options></div><script src="/test.js"></script>"""
-SCRIPT = r"""
-const post = (path, data) => fetch('/api/'+path, {method:'POST',
- headers:{'Content-Type':'application/json','X-Homebird':'1'},body:JSON.stringify(data)});
-if (location.hostname==="127.0.0.1" && location.hash) {
- const secret=location.hash.slice(1); history.replaceState(null,"","/");
- post("open",{secret}).then(r=>r.text()).then(t=>output.textContent=t);
+WEB = Path(__file__).resolve().parent.parent / "web"
+HTML, JS, CSS = "text/html; charset=utf-8", "text/javascript; charset=utf-8", "text/css; charset=utf-8"
+# Lista cerrada: la ruta pedida es una clave, nunca parte de un camino de archivo.
+FILES = {
+    "/": ("index.html", HTML),
+    "/tokens.css": ("tokens.css", CSS),
+    "/app.css": ("app.css", CSS),
+    "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/icons/icon-192.png": ("icons/icon-192.png", "image/png"),
+    "/icons/icon-512.png": ("icons/icon-512.png", "image/png"),
+    "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png"),
+    "/fonts/Nunito-var.ttf": ("fonts/Nunito-var.ttf", "font/ttf"),
+    "/fonts/Nunito-OFL.txt": ("fonts/Nunito-OFL.txt", "text/plain; charset=utf-8"),
+    **{f"/js/{n}.js": (f"js/{n}.js", JS) for n in (
+        "theme", "main", "api", "dom", "texts", "md", "image", "format", "sheets",
+        "chatgpt", "approvals", "caps", "usage", "money")},
+    **{f"/js/screens/{n}.js": (f"js/screens/{n}.js", JS) for n in (
+        "index", "entry", "today", "chat", "clients", "posts", "settings", "errors", "welcome",
+        "video", "invoices", "invoices-shared", "invoices-income", "invoices-expenses", "more")},
 }
-pair.onclick=async()=>{output.textContent=await (await post('pair',{code:code.value})).text();code.value=''};
-let id, refresh;
-const es = navigator.language.startsWith("es");
-if (!es) {
- code.placeholder="Code"; pair.textContent="Pair";
- msg.placeholder="Message"; send.textContent="Send";
-}
-const labels = es ? {
- login_needed:"Inicia sesión.", plan_not_eligible:"El plan no permite este uso.",
- no_model:"Mensaje guardado. No hay modelo conectado.", heic:"Convierte HEIC a JPEG o PNG.",
- no_vision:"El modelo no admite imágenes.", offline:"Sin conexión.", other:"No se pudo responder."
-} : {
- login_needed:"Sign in first.", plan_not_eligible:"Plan not eligible.",
- no_model:"Message saved. No model connected.", heic:"Convert HEIC to JPEG or PNG.",
- no_vision:"This model cannot read images.", offline:"Offline.", other:"Could not reply."
-};
-function queued(data) {
- const when = data.resets_at ? new Date(data.resets_at*1000).toLocaleString()
-   : (es ? "hora desconocida" : "time unknown");
- output.textContent=(es ? "En cola. Se reintentará al recuperar cuota, " :
-   "Queued. Will retry when quota returns, ")+when;
- const check = async () => {
-   const r=await fetch("/api/threads/"+id+"/messages");
-   if (!r.ok) return;
-   const last=(await r.json()).at(-1);
-   if (last?.role==="assistant") {
-     output.textContent=last.text;
-     options.replaceChildren();
-   } else refresh=setTimeout(check,15000);
- };
- refresh=setTimeout(check,5000);
- for (const provider of data.choices) {
-   const button=document.createElement("button");
-   button.textContent=(es?"Enviar historial y adjuntos a ":"Send history and attachments to ")+provider+
-     (es?" (puede tener coste)":" (charges may apply)");
-   button.onclick=()=>request("retry",{provider});
-   options.append(button);
- }
-}
-async function request(action,body) {
- if (action==="retry") clearTimeout(refresh);
- options.replaceChildren();
- const r=await post("threads/"+id+"/"+action,body);
- output.textContent="";
- if (!r.ok) {output.textContent=r.status===409?(es?"En cola o en curso":"Queued or running"):labels.other;return}
- let buffer="";
- for await(const part of r.body.pipeThrough(new TextDecoderStream())) {
-   const events=(buffer+part).split("\n\n");
-   buffer=events.pop();
-   for(const event of events) {
-     const [kind,payload]=event.split("\ndata: ");
-     const data=JSON.parse(payload);
-     if(kind==="event: delta") output.textContent+=data.text;
-     if(kind==="event: error") output.textContent=labels[data.code]||data.code;
-     if(kind==="event: queued") queued(data);
-     if(kind==="event: quota") {
-       const low=data.level==="low";
-       options.textContent=es ? (low?"Queda poca cuota.":"Cuota agotada.") :
-         (low?"Quota low.":"Quota exhausted.");
-     }
-   }
- }
-}
-send.onclick=async()=>{
- id ||= (await (await post("threads",{})).json()).id;
- await request("messages",{text:msg.value});
-};
-""".encode()
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+       "manifest-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self'; frame-ancestors 'none'; "
+       "base-uri 'none'; form-action 'none'")
+
+
+def asset(path):
+    name, mime = FILES[path]
+    return mime, (WEB / name).read_bytes()
 
 
 def origins(port, remote):
@@ -124,9 +75,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
-                         "media-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; "
-                         "base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Referrer-Policy", "no-referrer")
         if cookie:
             secure = "; Secure" if self.secure else ""
             self.send_header("Set-Cookie", f"{self.key}={cookie}; Path=/; Max-Age={YEAR}; "
@@ -166,8 +116,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_api(self):
         data = self.check()
-        if self.command == "GET" and self.path in ("/", "/test.js"):
-            return ("text/html", PAGE) if self.path == "/" else ("application/javascript", SCRIPT)
+        if self.command == "GET" and self.path in FILES:
+            return asset(self.path)
         jar = SimpleCookie(self.headers.get("Cookie", ""))
         if self.secure and self.path in ("/api/open", "/api/chatgpt/login"):
             raise Error(403)

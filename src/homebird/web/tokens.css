@@ -1,0 +1,83 @@
+/* Homebird web tokens.
+   Brand colours (orange #F2643A, cream #FBF4E8, ink #1E1B18), Nunito (OFL).
+   Valores de movimiento, radios, sombras y areas tactiles copiados de kit_disseny/valors.json v1.2 (cada uno cita su origen).
+   Contraste AA comprobado con la formula WCAG 2.x: texto sobre fondo >= 4.5 (ver cifras junto a cada color). */
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/Nunito-var.ttf") format("truetype");
+  font-weight: 200 1000;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --bg: #FBF4E8;          /* marca: crema */
+  --card: #FFFFFF;
+  --fill: #F4E9D6;        /* fondo hundido: campos, chips */
+  --line: rgb(30 27 24 / .12);
+  --t1: #1E1B18;          /* marca: tinta; 15,7 sobre bg */
+  --t2: #6B6259;          /* 5,5 sobre bg, 6,0 sobre card, 5,0 sobre fill */
+  --accent: #F2643A;      /* marca: naranja. Solo relleno; el texto encima es --t1 (5,4) */
+  --accent-t: #B23A12;    /* naranja para texto/enlaces: 5,5 sobre bg, 6,0 sobre card, 5,0 sobre fill */
+  --on-accent: #1E1B18;
+  --ok-t: #1E7A46;        /* 4,9 sobre bg */
+  --bad-t: #C4281C;       /* 5,2 sobre bg */
+  --warn-fill: #FCE7B8;
+  --sombra-rgb: 18 42 66;  /* Stripe Elements, Appearance API (kit: ombres.rgb_clar) */
+  --sombra-1: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 2px rgb(var(--sombra-rgb) / .06);
+  --sombra-2: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 1px rgb(var(--sombra-rgb) / .04), 0 4px 8px rgb(var(--sombra-rgb) / .06), 0 12px 24px -4px rgb(var(--sombra-rgb) / .08);
+  --sombra-3: 0 0 0 1px rgb(0 0 0 / .05), 0 2px 4px rgb(var(--sombra-rgb) / .06), 0 8px 16px rgb(var(--sombra-rgb) / .08), 0 24px 48px -8px rgb(var(--sombra-rgb) / .16);
+  --scrim: rgb(30 27 24 / .4);
+
+  --r-xs: 4px;   /* Linear: badge */
+  --r-sm: 8px;   /* Linear: xip, input petit */
+  --r-md: 12px;  /* Vercel Geist, materials: boto, input */
+  --r-lg: 18px;  /* propi (kit): targeta */
+  --r-xl: 24px;  /* propi (kit): full inferior, modal */
+  --r-pill: 999px;
+
+  --e1: 4px; --e2: 8px; --e3: 12px; --e4: 16px; --e5: 20px; --e6: 24px; --e8: 32px; --e10: 40px;  /* graella de 4 (kit espais) */
+  --area-tactil: 44px;    /* Apple HIG, area tactil minima 44 x 44 pt */
+  --tipus-min: .875rem;   /* nada por debajo de 14 px (charles.unemployed, TikTok 7718436191879859457) */
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-1: 100ms; --dur-2: 180ms; --dur-3: 260ms;
+  --spring-snappy: linear(0, 0.042, 0.142, 0.266, 0.396, 0.518, 0.627, 0.719, 0.795, 0.855, 0.901, 0.935, 0.96, 0.978, 0.99, 0.998, 1.003, 1.005, 1.006, 1.006, 1.006, 1.005, 1.004, 1.004, 1.003, 1.002, 1); /* Apple WWDC23 10158 */
+  --escala-pulsar: .97;   /* charles.unemployed, TikTok 7709207277240159494 */
+
+  --font: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1E1B18;          /* marca: tinta como fondo */
+  --card: #2A2622;
+  --fill: #353029;
+  --line: rgb(251 244 232 / .12);
+  --t1: #FBF4E8;          /* 15,7 sobre bg */
+  --t2: #A89F94;          /* 6,6 sobre bg, 5,8 sobre card */
+  --accent-t: #FF8A63;    /* 7,4 sobre bg, 6,5 sobre card */
+  --ok-t: #3FBF7F;        /* 7,3 */
+  --bad-t: #FF7B6E;       /* 6,8 */
+  --warn-fill: #4A3B1B;
+  --sombra-rgb: 0 0 0;
+  --sombra-1: 0 0 0 1px rgb(255 255 255 / .06);                                  /* Linear (kit: ombres.fosc_1) */
+  --sombra-2: 0 0 0 1px rgb(255 255 255 / .08), 0 8px 24px rgb(0 0 0 / .35);     /* Linear (kit: ombres.fosc_2) */
+  --sombra-3: 0 0 0 1px rgb(255 255 255 / .10), 0 24px 48px -8px rgb(0 0 0 / .55); /* Linear (kit: ombres.fosc_3) */
+  --scrim: rgb(0 0 0 / .6);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #1E1B18; --card: #2A2622; --fill: #353029; --line: rgb(251 244 232 / .12);
+    --t1: #FBF4E8; --t2: #A89F94; --accent-t: #FF8A63; --ok-t: #3FBF7F; --bad-t: #FF7B6E;
+    --warn-fill: #4A3B1B; --sombra-rgb: 0 0 0;
+    --sombra-1: 0 0 0 1px rgb(255 255 255 / .06);
+    --sombra-2: 0 0 0 1px rgb(255 255 255 / .08), 0 8px 24px rgb(0 0 0 / .35);
+    --sombra-3: 0 0 0 1px rgb(255 255 255 / .10), 0 24px 48px -8px rgb(0 0 0 / .55);
+    --scrim: rgb(0 0 0 / .6);
+  }
+}

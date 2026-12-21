@@ -205,6 +205,9 @@ class LiveQuota(LocalServer):
             self.assertEqual(state["level"], level)
         self.assertEqual(state["queued"], 1)
         self.assertEqual(state["resets_at"], self.now+60)
+        # Notices are stored as a code plus data: the screens turn the code into words and never paint the JSON.
+        notes = [json.loads(m["text"]) for m in self.call("threads/0/messages")]
+        self.assertEqual({n["code"] for n in notes}, {"quota_low", "quota_out"})
         with self.assertRaises(HTTPError) as denied:
             self.call("threads/1/retry", {"provider": "ollama"})
         self.assertEqual(denied.exception.code, 403)

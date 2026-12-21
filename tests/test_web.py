@@ -195,8 +195,15 @@ class WebTests(unittest.TestCase):
         self.call(path, "POST", {"text": "hola"}, 429)
         self.app.cfg.daily_limit = 20
         self.app.cfg.budget_calls = 2
+        self.assertEqual(self.call("/api/threads/1/queue"), {"parked": False})
         self.assertIn(b"event: queued", self.call(path, "POST", {"text": "hola"}))
         self.assertEqual(self.call("/api/usage")["queued"], 1)
+        # A reloaded page can still see the parked request, and cancel it.
+        parked = self.call("/api/threads/1/queue")
+        self.assertTrue(parked["parked"])
+        self.assertIn("choices", parked)
+        self.call("/api/threads/1/stop", "POST", {})
+        self.assertEqual(self.call("/api/threads/1/queue"), {"parked": False})
 
     def test_session_restart_expiry_and_owner(self):
         self.pair()
