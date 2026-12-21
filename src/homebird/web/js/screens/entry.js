@@ -1,5 +1,5 @@
 import { post } from "../api.js";
-import { h, clear, field, button } from "../dom.js";
+import { h, fill, field, button } from "../dom.js";
 import { t } from "../texts.js";
 
 const guessName = () => {
@@ -45,7 +45,7 @@ export function showEntry(root, { reason, onDone }) {
     input.focus();
   };
   const why = reason ? h("div", { class: "notice", role: "status" }, h("p", { text: t(`entry.why.${reason}`) })) : null;
-  clear(root).append(h("div", { class: "entry" }, h("div", { class: "entry-card" },
+  fill(root, h("div", { class: "entry" }, h("div", { class: "entry-card" },
     h("div", { class: "entry-brand" }, h("img", { src: "/logo.svg", alt: "", width: 48, height: 48 }), h("span", { text: "Homebird" })),
     h("h1", { text: t("entry.title") }), why,
     h("div", { class: "card" }, h("h2", { text: t("entry.mac.title") }),

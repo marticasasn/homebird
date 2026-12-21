@@ -1,12 +1,12 @@
 // Expenses: a photo of the receipt, what was read from it (or typed), VAT by rate, and the receipt kept next to it.
 import { get, post, patch, del } from "../api.js";
-import { h, clear, button, icon, field, toast, empty } from "../dom.js";
+import { h, fill, button, icon, field, toast, empty } from "../dom.js";
 import { confirmSheet } from "../sheets.js";
 import { prepare } from "../image.js";
 import { t } from "../texts.js";
 import { eur, toCents, fromCents, vatOf } from "../money.js";
 import { isoDay, parseDay, dayLabel } from "../format.js";
-import { head, back, failed, notice } from "./invoices-shared.js";
+import { head, back, failed } from "./invoices-shared.js";
 
 const day = (s) => dayLabel(parseDay(s), { day: "numeric", month: "short", year: "numeric" });
 
@@ -47,7 +47,7 @@ export async function expenseForm(view, eid, ctx) {
   let saved = null;
   if (eid) { try { saved = await get(`invoices/expenses/${eid}`); } catch { return ctx.go("#/invoices/expenses"); } }
   const slot = h("div", { class: "stack" });
-  clear(view).append(head(saved ? saved.supplier : t("inv.exp.new")), notice(), slot,
+  fill(view, head(saved ? saved.supplier : t("inv.exp.new")), slot,
     h("div", { class: "row" }, back("#/invoices/expenses", t("nav.invoices"))));
   if (saved) return fields(slot, start(saved), { eid, saved }, ctx);
   chooser(slot, ctx);
@@ -55,7 +55,7 @@ export async function expenseForm(view, eid, ctx) {
 
 function chooser(slot, ctx) {
   const input = h("input", { type: "file", accept: "image/*,application/pdf", class: "sr", id: "rfile" });
-  slot.replaceChildren(h("section", { class: "card stack" }, h("h2", { text: t("inv.exp.photo") }), h("p", { text: t("inv.exp.photo.text") }),
+  fill(slot, h("section", { class: "card stack" }, h("h2", { text: t("inv.exp.photo") }), h("p", { text: t("inv.exp.photo.text") }),
     h("label", { class: "drop", for: "rfile" }, icon("photo", 28), h("strong", { text: t("inv.exp.choose") }), h("span", { text: t("inv.exp.choose.hint") })), input,
   ));
   input.addEventListener("change", async () => {
@@ -78,7 +78,7 @@ function review(slot, receipt, ctx) {
     if (r) msg.textContent = t("inv.exp.read.fail");
     read.disabled = false;
   } }, "spark");
-  slot.replaceChildren(h("section", { class: "card stack" }, receipt.pdf ? h("p", { class: "item-title", text: receipt.name }) : h("img", { class: "receipt", src: receipt.preview, alt: t("inv.exp.receipt") }),
+  fill(slot, h("section", { class: "card stack" }, receipt.pdf ? h("p", { class: "item-title", text: receipt.name }) : h("img", { class: "receipt", src: receipt.preview, alt: t("inv.exp.receipt") }),
     receipt.pdf ? null : h("p", { class: "hint", text: t("inv.exp.read.cost") }), msg,
     h("div", { class: "row" }, receipt.pdf ? null : read, button(t("inv.exp.manual"), { onclick: () => fields(slot, start(null), { eid: null, receipt }, ctx) }),
       button(t("inv.exp.other"), { kind: "quiet", onclick: () => chooser(slot, ctx) }))));
@@ -109,7 +109,7 @@ function fields(slot, init, o, ctx, fromRead) {
   };
   const paintTotal = () => { const s = sums(); total.textContent = eur(s.sum); return s; };
   const drawTaxes = () => {
-    rows.replaceChildren(...taxes.map((x, n) => {
+    fill(rows, ...taxes.map((x, n) => {
       const base = h("input", { type: "text", inputMode: "decimal", value: x.base, placeholder: "0,00", "aria-label": t("inv.exp.base") });
       const rate = h("input", { type: "number", min: 0, max: 100, step: 1, inputMode: "numeric", value: x.rate, placeholder: "%", "aria-label": t("inv.vat_rate") });
       const vat = h("span", { class: "vat-out" });
@@ -150,7 +150,7 @@ function fields(slot, init, o, ctx, fromRead) {
       ctx.go("#/invoices/expenses");
     } catch (err) { save.disabled = false; msg.textContent = t(err.message === "no receipt" ? "inv.exp.need_receipt" : "inv.err.save"); }
   });
-  slot.replaceChildren(form);
+  fill(slot, form);
   drawTaxes();
 }
 
@@ -160,6 +160,6 @@ function receiptView(eid) {
   const link = h("a", { class: "btn", href: src, download: "" }, icon("download", 18), h("span", { text: t("inv.exp.receipt.open") }));
   const img = h("img", { class: "receipt", src, alt: t("inv.exp.receipt") });
   const box = h("div", { class: "stack" }, img);
-  img.addEventListener("error", () => box.replaceChildren(link));
+  img.addEventListener("error", () => fill(box, link));
   return box;
 }

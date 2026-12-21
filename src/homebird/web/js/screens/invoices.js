@@ -1,7 +1,7 @@
 // Invoices: money in (drafts), expenses with a receipt, and the quarter summary.
 // Homebird prepares; the official invoice is issued by the person's own billing program.
 import { get, post } from "../api.js";
-import { h, clear, button, icon, field, toast, skeleton, empty } from "../dom.js";
+import { h, fill, button, icon, field, toast, skeleton, empty } from "../dom.js";
 import { t } from "../texts.js";
 import * as caps from "../caps.js";
 import { eur } from "../money.js";
@@ -21,9 +21,9 @@ function tabs(now, ctx) {
 }
 
 export async function render(view, args, ctx) {
-  clear(view).append(skeleton(4));
+  fill(view, skeleton(4));
   const [area = "income", sub, extra] = args;
-  const page = (title, ...body) => clear(view).append(head(title), notice(), tabs(area, ctx), ...body.filter(Boolean));
+  const page = (title, ...body) => fill(view, head(title), area === "income" && notice(!sub), tabs(area, ctx), body);
   if (area === "income" && sub === "new") return incomeForm(view, null, ctx);
   if (area === "income" && sub && extra === "edit") return incomeForm(view, Number(sub), ctx);
   if (area === "income" && sub) return incomeView(view, Number(sub), ctx);
@@ -42,9 +42,9 @@ async function quarter(view, ctx, page) {
   const out = h("div", { class: "stack" });
   const show = async () => {
     state.year = Number(year.value) || state.year; state.quarter = Number(q.value);
-    clear(out).append(skeleton(2));
+    fill(out, skeleton(2));
     let r;
-    try { r = await post("invoices/quarter", { year: state.year, quarter: state.quarter }); } catch { return clear(out).append(empty(t("err.other.title"), t("err.other.text"))); }
+    try { r = await post("invoices/quarter", { year: state.year, quarter: state.quarter }); } catch { return fill(out, empty(t("err.other.title"), t("err.other.text"))); }
     const row = (label, cents) => h("div", { class: "kv" }, h("span", { text: label }), h("strong", { text: eur(cents) }));
     const tt = r.totals || {};
     const slot = h("div", {});
@@ -52,10 +52,10 @@ async function quarter(view, ctx, page) {
       exp.disabled = true;
       try {
         const e = await post("invoices/export", { year: state.year, quarter: state.quarter });
-        slot.replaceChildren(approvalCard({ id: e.id, payload_hash: e.hash, hash: e.hash, skill: e.skill, action: e.action, preview: e.preview }, () => { slot.replaceChildren(h("p", { class: "hint", text: t("inv.export.done") })); exp.disabled = false; }));
+        fill(slot, approvalCard({ id: e.id, payload_hash: e.hash, hash: e.hash, skill: e.skill, action: e.action, preview: e.preview }, () => { fill(slot, h("p", { class: "hint", text: t("inv.export.done") })); exp.disabled = false; }));
       } catch { toast(t("inv.export.fail")); exp.disabled = false; }
     } }, "download");
-    clear(out).append(h("section", { class: "card stack" }, h("h2", { text: t("inv.q.title", { n: state.quarter, year: state.year }) }),
+    fill(out, h("section", { class: "card stack" }, h("h2", { text: t("inv.q.title", { n: state.quarter, year: state.year }) }),
       row(t("inv.q.income"), tt.income), row(t("inv.q.vat_charged"), tt.vat_charged), row(t("inv.q.expenses"), tt.expenses), row(t("inv.q.vat_paid"), tt.vat_paid),
       row(t("inv.q.withheld"), tt.withheld), h("p", { class: "hint", text: t("inv.q.hint", { s: r.sales.length, c: r.costs.length }) })),
     h("section", { class: "card stack" }, h("h2", { text: t("inv.export.title") }), h("p", { text: t("inv.export.text") }), h("div", { class: "row" }, exp), slot));

@@ -30,6 +30,9 @@ export function clear(el) {
   return el;
 }
 
+// Replaces what is inside; skips null and false, which append() would print as words.
+export const fill = (el, ...kids) => { add(clear(el), kids); };
+
 // Line icons, 24 px grid, 2 px stroke. Drawn for Homebird; no icon library.
 const ICONS = {
   clock: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z M12 7.5V12l3 2",

@@ -1,5 +1,5 @@
 import { get, post, patch, del, stream, ApiError } from "../api.js";
-import { h, clear, button, icon, iconButton, toast, skeleton, empty, copyText, announce } from "../dom.js";
+import { h, fill, clear, button, icon, iconButton, toast, skeleton, empty, copyText, announce } from "../dom.js";
 import { t } from "../texts.js";
 import { render as markdown } from "../md.js";
 import { prepare } from "../image.js";
@@ -20,7 +20,7 @@ export async function render(view, args, ctx) {
   const list = h("section", { class: "threads", "aria-label": t("chat.list") });
   const convo = h("section", { class: "convo", "aria-label": t("chat.convo") });
   layout.append(list, convo);
-  clear(view).append(layout);
+  fill(view, layout);
   let clients = [];
   if (caps.studio()) try { clients = await get("studio/clients"); } catch { /* chat works without a client */ }
   const names = Object.fromEntries(clients.map((c) => [c.id, c.name]));
@@ -43,7 +43,7 @@ function noEngine(ctx) {
 
 function drawList(list, threads, names, current, ctx) {
   const nuevo = button(t("chat.new"), { kind: "primary", onclick: () => ctx.go("#/chat/new") }, "plus");
-  list.replaceChildren(h("header", { class: "page-head" }, h("h1", { text: t("chat.title") }), nuevo),
+  fill(list, h("header", { class: "page-head" }, h("h1", { text: t("chat.title") }), nuevo),
     threads.length ? h("ul", { class: "list" }, threads.map((x) => h("li", {},
       h("a", { class: "item", href: `#/chat/${x.id}`, "aria-current": String(x.id) === current ? "true" : null },
         h("div", { class: "item-main" }, h("div", { class: "item-title", text: x.title }),
@@ -84,7 +84,7 @@ async function openChat(convo, tid, threads, clients, ctx, session) {
   const composer = composerFor(state, log, convo, { clients, ctx, session });
   convo.append(head(thread.title, true, trash), log, composer);
   let rows = [];
-  try { rows = await get(`threads/${tid}/messages`); } catch (e) { clear(log).append(errorBox(codeFor(e))); return; }
+  try { rows = await get(`threads/${tid}/messages`); } catch (e) { fill(log, errorBox(codeFor(e))); return; }
   ctx.refresh();
   clear(log);
   if (!rows.length) log.append(empty(t("chat.empty.title"), t("chat.empty.text")));
@@ -138,7 +138,7 @@ function composerFor(state, log, convo, opts) {
   const sync = () => { send.disabled = running ? false : !input.value.trim(); };
   const setRunning = (on) => {
     running = on;
-    send.replaceChildren(icon(on ? "stop" : "send", 20));
+    fill(send, icon(on ? "stop" : "send", 20));
     send.setAttribute("aria-label", t(on ? "chat.stop" : "chat.send"));
     sync();
   };
@@ -148,7 +148,7 @@ function composerFor(state, log, convo, opts) {
     if (!f) return;
     try {
       image = await prepare(f);
-      preview.replaceChildren(h("img", { src: image.preview, alt: t("chat.photo_alt") }), h("span", { class: "grow muted", text: f.name }),
+      fill(preview, h("img", { src: image.preview, alt: t("chat.photo_alt") }), h("span", { class: "grow muted", text: f.name }),
         iconButton("close", t("common.remove", { name: f.name }), drop));
       preview.hidden = false;
     } catch (e) { drop(); toast(t(e.message === "heic" ? "chat.heic_unsupported" : "chat.photo_failed")); }
@@ -193,7 +193,7 @@ function composerFor(state, log, convo, opts) {
     log.append(live);
     log.scrollTop = log.scrollHeight;
     let acc = "", failed = null, cut = false, queued = null;
-    const paint = () => { live.replaceChildren(markdown(acc)); log.scrollTop = log.scrollHeight; };
+    const paint = () => { fill(live, markdown(acc)); log.scrollTop = log.scrollHeight; };
     try {
       await stream(path, body, {
         delta: ({ text: piece }) => { acc += piece; paint(); },

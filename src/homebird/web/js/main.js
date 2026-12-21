@@ -1,5 +1,5 @@
 import { get, post, bus } from "./api.js";
-import { h, icon, clear, toast } from "./dom.js";
+import { h, fill, icon, clear, toast } from "./dom.js";
 import { t, lang, onLang } from "./texts.js";
 import { screens } from "./screens/index.js";
 import { showEntry } from "./screens/entry.js";
@@ -62,7 +62,7 @@ function entry(reason) {
 }
 
 function fatal() {
-  clear(root).append(h("div", { class: "entry" }, h("div", { class: "entry-card" },
+  fill(root, h("div", { class: "entry" }, h("div", { class: "entry-card" },
     h("h1", { text: t("boot.fail.title") }), h("p", { text: t("boot.fail.text") }),
     h("button", { type: "button", class: "btn primary", text: t("err.retry"), onclick: () => location.reload() }))));
 }
@@ -76,7 +76,7 @@ function start() {
     navigable().map((s) => h("a", { class: rest().includes(s) ? "tab extra" : "tab", href: `#/${s.id}`, "data-id": s.id },
       icon(s.nav.icon, 22), h("span", { text: t(s.nav.label) }))),
     rest().length ? h("a", { class: "tab more", href: "#/more", "data-id": "more" }, icon("more", 22), h("span", { text: t("nav.more") })) : null);
-  clear(root).append(h("div", { class: "shell" }, tabs, view));
+  fill(root, h("div", { class: "shell" }, tabs, view));
   if (!location.hash.startsWith("#/")) history.replaceState(null, "", "#/today");
   route();
   badges();

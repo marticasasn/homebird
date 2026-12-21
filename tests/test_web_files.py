@@ -105,6 +105,19 @@ class Files(Base):
         for engine in ("chatgpt", "claude_cli", "ollama", "openai", "fake", "other"):
             self.assertIn(f"engine.{engine}", keys)
 
+    def test_invoice_pages_never_print_null_and_the_long_notice_is_dismissible(self):
+        # append() and replaceChildren() print null as a word: screens go through fill(), which skips it
+        for path in JS.rglob("*.js"):
+            code = path.read_text(encoding="utf-8")
+            self.assertNotRegex(code, r"clear\(\w+\)\.append\(", path.name)
+            if path.name != "dom.js":
+                self.assertNotRegex(code, r"replaceChildren\([^)]*(\? |&& |null)", path.name)
+        shared = (JS / "screens" / "invoices-shared.js").read_text(encoding="utf-8")
+        self.assertIn("inv.notice.short", shared)
+        self.assertIn("inv.notice.dismiss", shared)
+        approvals = (JS / "approvals.js").read_text(encoding="utf-8")
+        self.assertIn("approval.export.invoices", approvals)
+
     def test_the_menu_follows_the_modules_the_server_reports(self):
         self.pair()
         modules = self.call("/api/modules")

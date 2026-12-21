@@ -1,5 +1,5 @@
 import { get, post } from "../api.js";
-import { h, clear, button, icon, skeleton } from "../dom.js";
+import { h, fill, button, icon, skeleton } from "../dom.js";
 import { t } from "../texts.js";
 import { isoDay, addDays, mondayOf, parseDay, plannedDay, plannedTime, dayLabel, plain } from "../format.js";
 import { approvalCard } from "../approvals.js";
@@ -14,7 +14,7 @@ export const title = "nav.today";
 const safe = (p, fallback) => p.catch(() => fallback);
 
 export async function render(view, args, ctx) {
-  clear(view).append(h("header", { class: "page-head" }, h("div", { class: "page-title" }, h("h1", { text: t("today.title") }),
+  fill(view, h("header", { class: "page-head" }, h("div", { class: "page-title" }, h("h1", { text: t("today.title") }),
     h("p", { class: "page-sub", text: dayLabel(new Date()) }))), skeleton(4));
   const today = new Date();
   const studio = caps.studio();
@@ -22,7 +22,7 @@ export async function render(view, args, ctx) {
     studio ? safe(get("studio/clients"), null) : [], studio ? safe(get("studio/posts"), []) : [],
     studio ? safe(post("studio/gaps", { days: 7 }), []) : [], safe(get("approvals"), []),
     caps.engine() === "chatgpt" ? safe(gpt.status(), { status: "authorized" }) : { status: "authorized" }, safe(get("threads"), []), safe(get("threads/0/messages"), [])]);
-  if (clients === null) return clear(view).append(errorBox("offline_server", { retry: () => ctx.rerender() }));
+  if (clients === null) return fill(view, errorBox("offline_server", { retry: () => ctx.rerender() }));
   const state = { clients, posts, gaps: gapList, approvals, status, chats: threads.filter((x) => x.id !== 0), notes, ctx, studio };
   const page = h("div", { class: "stack" });
   const steps = guide(state);

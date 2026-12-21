@@ -169,6 +169,51 @@ class VideoWeb(unittest.TestCase):
         self.assertFalse(self.app.db.execute("SELECT id FROM video_versions").fetchall())
         self.call(self.path, status=404)
 
+    def test_frames_cached_and_deleted(self):
+        self.draft()
+        folder, = self.video.root.iterdir()
+        calls = []
+
+        def fake(file, at, dest):
+            calls.append(round(at, 3))
+            dest.write_bytes(b"jpeg")
+        with patch.object(engine, "frame", fake):
+            self.assertEqual(self.get_frame("1/0"), 200)
+            self.assertEqual(self.get_frame("1/0"), 200)
+            self.assertEqual(self.get_frame("1/15"), 200)
+            self.assertEqual(self.get_frame("1/16"), 404)
+            self.assertEqual(self.get_frame("2/0"), 404)
+        self.assertEqual(calls, [.062, 1.938])
+        self.assertTrue((folder/"frame-1-0.jpg").is_file())
+        self.assertEqual(self.call(self.path)["bytes"], 6+4+4+4)
+        self.call(self.path, "DELETE")
+        self.assertFalse(folder.exists())
+
+    def test_frame_failure_is_404_and_leaves_nothing(self):
+        self.draft()
+        folder, = self.video.root.iterdir()
+        with patch.object(engine, "run", side_effect=ValueError("ffmpeg")):
+            self.assertEqual(self.get_frame("1/3"), 404)
+        self.assertEqual(sorted(x.name for x in folder.iterdir()), sorted(
+            x.name for x in folder.iterdir() if not x.name.startswith("frame-")))
+
+    def get_frame(self, tail):
+        headers = (f"GET {self.path}/frames/{tail} HTTP/1.1\r\nHost: {self.host}\r\n"
+                   f"Cookie: {self.cookie}\r\n\r\n")
+        sock = test_web.Socket(headers.encode())
+        Handler(sock, ("local", 0), self.server)
+        return int(sock.output.getvalue().split()[1])
+
+    def test_link_post_after_creation(self):
+        self.with_studio()
+        self.draft(post=True)
+        self.assertIsNone(self.call(self.path+"/post", "POST", {"post_id": None})["post_id"])
+        linked = self.call(self.path+"/post", "POST", {"post_id": 1})
+        self.assertEqual((linked["post_id"], linked["client_id"]), (1, 1))
+        self.call(self.path+"/post", "POST", {"post_id": 99}, 400)
+        self.assertIsNone(self.call(self.path+"/post", "POST", {"post_id": None})["post_id"])
+        self.call(self.path+"/post", "POST", {"post_id": "x"}, 400)
+
     def test_no_delete_through_link(self):
         self.project()
         folder, = self.video.root.iterdir()
@@ -184,7 +229,7 @@ class VideoWeb(unittest.TestCase):
             self.test_cleanup_and_delete()
             self.test_no_delete_through_link()
 
-    def test_attachment_survives(self):
+    def with_studio(self):
         from pathlib import Path
         from homebird.core.skills import load
         cfg = self.app.cfg
@@ -195,6 +240,10 @@ class VideoWeb(unittest.TestCase):
         cfg.skill_options["studio"] = dict(media_dir=str(media), export_dir=str(export))
         self.app = test_web.App(cfg, self.web, self.app.providers, load(["studio"]), self.app.db)
         self.web.api = test_web.API(self.app, self.codes.append)
+        return media
+
+    def test_attachment_survives(self):
+        media = self.with_studio()
         self.draft(post=True)
         with patch.object(engine, "render", lambda p, path, *args: path.write_bytes(b"mp4")):
             self.call(self.path+"/render", "POST")

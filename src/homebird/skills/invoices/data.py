@@ -129,15 +129,24 @@ def income(ctx, values):
     check(day(values["due"]) >= day(values["date"]))
     lines = values["lines"]
     check(isinstance(lines, list) and 0 < len(lines) <= 200)
-    base = 0
+    base, bases = 0, {}
     for line in lines:
-        check(isinstance(line, dict) and set(line) == {"description", "amount"})
+        check(isinstance(line, dict) and set(line) - {"vat_rate"} == {"description", "amount"})
         text(line["description"])
         base += integer(line["amount"])
-    vat = tax(base, values["vat_rate"])
+        rate = line.get("vat_rate", values["vat_rate"])  # optional rate for this line
+        tax(0, rate)  # rejects a bad rate before it is used as a key
+        bases[rate] = bases.get(rate, 0) + line["amount"]
+    tax(0, values["vat_rate"])
+    vat = sum(tax(amount, rate) for rate, amount in bases.items())  # rounded once per rate
     withheld = tax(base, values["irpf_rate"])
     return values | dict(billing=billing(ctx, values["client_id"]), base=base, vat=vat,
                          withheld=withheld, total=base + vat - withheld, number="", paid=False)
+
+
+def mixed(row):
+    """True when some line carries a VAT rate different from the invoice rate."""
+    return any(line.get("vat_rate", row["vat_rate"]) != row["vat_rate"] for line in row.get("lines", ()))
 
 
 def records(ctx, kind):

@@ -40,6 +40,7 @@ Envía de 1 a 200 líneas. Se comprueba cada cuota y se suman las bases y cuotas
 {"client_id":1,"date":"2024-03-01","due":"2024-03-31","vat_rate":10,"irpf_rate":7,"lines":[{"description":"Sesión","amount":10005}]}
 ```
 
+- Cada línea puede llevar además un `vat_rate` propio (0 a 100, entero); sin él usa el de la factura. `vat` suma las bases de cada tipo y redondea una vez por tipo; si ninguna lleva tipo propio el cálculo es el de siempre, de modo que los borradores guardados no cambian y no hace falta migración. El CSV del trimestre marca «mixto» en la columna de tipo cuando las líneas mezclan tipos. `lines[].vat_rate` se devuelve tal como se guardó.
 - `GET income` y `GET income/{id}` consultan la lista y el detalle. `PATCH income/{id}` permite cambios parciales mientras sea borrador y refresca la ficha. Tras emitir fuera, envía solo `{"number":"EXT"}` con la referencia real. Desde entonces solo se permite corregir la referencia o marcar el cobro con `{"paid":true}` o deshacerlo con `false`.
 - `DELETE income/{id}` elimina un borrador sin número y devuelve `{ok:true}`. Con número devuelve 409 incluso si ya se cobró.
 - `GET income/{id}/print` sirve HTML imprimible. `GET unpaid` lista los emitidos pendientes por vencimiento con `days_late`. Los estados son `draft`, `issued_elsewhere`, `overdue` desde el día siguiente al vencimiento en la zona configurada y `paid`. `GET income/{id}/reminder` devuelve `text` para copiar si el cobro sigue pendiente.

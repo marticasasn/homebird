@@ -21,6 +21,9 @@ from ..channels.video_http import Media, Upload
 from ..skills.studio import data, export
 
 
+FRAMES = 16
+
+
 def copy_error():
     raise Error(507)
 
@@ -231,6 +234,9 @@ class Videos:
             name = "final" if action == "download" else action
             if name in ("poster", "preview", "final") and p[name]:
                 return Media(root/p[name], action == "download")
+            m = re.fullmatch(r"frames/(\d+)/(\d+)", action or "")
+            if m:
+                return self.frame(p, root, m[1], int(m[2]))
             raise Error(404)
         if method == "POST" and action == "cancel" and self.active == p["id"]:
             self.stop.set()
@@ -245,6 +251,8 @@ class Videos:
             raise Error(405)
         if action and action.startswith("files"):
             return self.upload(p, root, action, body)
+        if action == "post":
+            return self.link(p, body)
         if action == "attach" and p["final"] and p["post_id"]:
             return self.attach(p, root)
         if action == "undo":
@@ -252,6 +260,32 @@ class Videos:
         if action in ("analyse", "render", "preview", "model"):
             return self.start(p, root, action, body)
         raise Error(409)
+
+    def frame(self, p, root, fid, index):
+        """Fotograma número `index` (de FRAMES repartidos) de un original; cache en la carpeta del proyecto."""
+        info = (p.get("sources") or {}).get(fid)
+        if not info or index >= FRAMES or not (root/fid).is_file():
+            raise Error(404)
+        dest = root/f"frame-{fid}-{index}.jpg"
+        if not dest.is_file():
+            try:
+                engine.frame(root/fid, info["duration"]*(index+.5)/FRAMES, dest)
+            except (ValueError, OSError, InterruptedError):
+                raise Error(404) from None
+        return Media(dest, False)
+
+    def link(self, p, body):
+        """Vincula (o desvincula con null) el proyecto a un post después de crearlo."""
+        pid = body.get("post_id")
+        if pid is None:
+            p["post_id"] = None
+            return self.save(p)
+        ctx = self.api.app.ctx.get("studio")
+        plan.require(ctx is not None)
+        post = data.post(ctx, pid)
+        plan.require(p["client_id"] in (None, post["client_id"]))
+        p.update(post_id=post["id"], client_id=post["client_id"])
+        return self.save(p)
 
     def upload(self, p, root, action, body):
         size = body.get("size")

@@ -1,5 +1,5 @@
 import { get, post, del } from "../api.js";
-import { h, clear, button, icon, toast, skeleton, copyText } from "../dom.js";
+import { h, fill, button, icon, toast, skeleton, copyText } from "../dom.js";
 import { t, setLang, stored, LANGS } from "../texts.js";
 import { openSheet, confirmSheet } from "../sheets.js";
 import { clock } from "../format.js";
@@ -13,7 +13,7 @@ export const title = "nav.settings";
 
 function seg(options, current, pick) {
   const box = h("div", { class: "seg", role: "group" });
-  const draw = (now) => box.replaceChildren(...options.map(([value, label]) =>
+  const draw = (now) => fill(box, ...options.map(([value, label]) =>
     h("button", { type: "button", "aria-pressed": String(value === now), text: label, onclick: () => { pick(value); draw(value); } })));
   draw(current);
   return box;
@@ -24,7 +24,7 @@ export async function render(view, args, ctx) {
   const chat = h("section", { class: "card" }, skeleton(2));
   const usage = usageBox();
   const devs = h("section", { class: "card" }, skeleton(2));
-  clear(view).append(h("header", { class: "page-head" }, h("h1", { text: t("settings.title") })),
+  fill(view, h("header", { class: "page-head" }, h("h1", { text: t("settings.title") })),
     h("div", { class: "stack" }, use(ctx), engineCard(ctx), usage, chat, devs, look()));
   if (caps.engine() === "chatgpt") drawChat(chat, () => alive); else chat.remove();
   drawDevices(devs, ctx);
@@ -95,7 +95,7 @@ async function drawChat(box, alive) {
          button(t("settings.gpt.disconnect"), { kind: "quiet", onclick: () => confirmSheet(t("settings.gpt.disconnect"),
            t("settings.gpt.disconnect_text"), t("settings.gpt.disconnect"), () => act(gpt.logout), "danger") })]));
     else parts.push(h("p", { class: "hint", text: t("settings.gpt.browser") }));
-    box.replaceChildren(...parts);
+    fill(box, ...parts);
   };
   const act = async (fn) => {
     try { await fn(); } catch { toast(t("err.other.title")); }
@@ -106,14 +106,14 @@ async function drawChat(box, alive) {
     const s = await gpt.status();
     paint(s);
     if (s.state === "login" || s.state === "logout") gpt.until(paint).then(paint);
-  } catch { box.replaceChildren(h("p", { text: t("err.offline_server.text") })); }
+  } catch { fill(box, h("p", { text: t("err.offline_server.text") })); }
 }
 
 async function drawDevices(box, ctx) {
   const load = async () => {
     let list = [];
     try { list = await get("devices"); } catch { return; }
-    box.replaceChildren(h("h2", { text: t("settings.devices") }),
+    fill(box, h("h2", { text: t("settings.devices") }),
       h("ul", { class: "list" }, list.map((d) => h("li", { class: "item" },
         icon(/iPhone|iPad|Android/.test(d.name) ? "phone" : "laptop", 22),
         h("div", { class: "item-main" }, h("div", { class: "item-title", text: d.name + (d.id === ctx.device ? ` · ${t("settings.this")}` : "") }),

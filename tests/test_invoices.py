@@ -53,6 +53,29 @@ class Calculation(unittest.TestCase):
                                      vat_rate=vat, irpf_rate=irpf))
             self.assertEqual(result["total"], total)
 
+    def test_vat_per_line(self):
+        def make(*lines, vat=21):
+            with unittest.mock.patch.object(data, "billing", return_value={}):
+                return data.income(None, dict(date="2024-02-29", due="2024-03-01", client_id=1,
+                                              lines=list(lines), vat_rate=vat, irpf_rate=0))
+        plain = make(dict(description="A", amount=10000), dict(description="B", amount=5000))
+        self.assertEqual((plain["vat"], plain["total"]), (3150, 18150))
+        self.assertFalse(data.mixed(plain))
+        mixed = make(dict(description="A", amount=10000), dict(description="B", amount=5000, vat_rate=10))
+        self.assertEqual((mixed["vat"], mixed["total"]), (2100 + 500, 17600))
+        self.assertTrue(data.mixed(mixed))
+        # rounded once per rate: writing the default rate on a line must not move a cent
+        cents = [dict(description="A", amount=2), dict(description="B", amount=2)]
+        self.assertEqual(make(*cents)["vat"], make(cents[0], cents[1] | dict(vat_rate=21))["vat"])
+        same = make(dict(description="A", amount=10000, vat_rate=21))
+        self.assertEqual(same["vat"], 2100)
+        self.assertFalse(data.mixed(same))
+        for bad in (101, -1, "10", True):
+            with self.assertRaises(ValueError):
+                make(dict(description="A", amount=100, vat_rate=bad))
+        with self.assertRaises(ValueError):
+            make(dict(description="A", amount=100, extra=1))
+
     def test_formula(self):
         for value in ("=1", " +1", "\t@x", "\r-1", "\ufeff=1"):
             self.assertEqual(skill.safe(value), "'" + value)
@@ -138,6 +161,9 @@ class InvoiceFlow(LocalServer):
         self.assertFalse(self.api("unpaid")["items"])
         self.assertFalse(self.approve(stale))
         proposal = self.api("export", q)
+        self.assertRegex(proposal["preview"], r"\nExportar 2024 T1: CSV .* de 1 ingresos y 1 gastos ")
+        self.assertNotIn(str(self.export), proposal["preview"])
+        self.assertNotIn("{", proposal["preview"])
         self.assertFalse(list(self.export.iterdir()))
         self.assertTrue(self.approve(proposal))
         folder, = self.export.iterdir()

@@ -89,6 +89,8 @@ Todas las rutas requieren la sesión de la cuenta y los controles comunes de Hos
 | POST /api/video/{id}/render | `{}` | Inicia MP4 de 1080 × 1920 a 30 fps |
 | POST /api/video/{id}/cancel | `{}` | Solicita cancelación del trabajo activo. Consultar el proyecto hasta que termine |
 | GET /api/video/{id}/poster | — | JPEG del primer vídeo |
+| GET /api/video/{id}/frames/{file}/{n} | — | JPEG de 240 px de ancho con el fotograma `n` (0 a 15) de los 16 repartidos a lo largo del original `file`. Se genera con ffmpeg la primera vez y se guarda en la carpeta privada del proyecto (`frame-{file}-{n}.jpg`, como mucho 16 por original); desaparece con el proyecto. 404 si el original o el número no existen o ffmpeg falla |
+| POST /api/video/{id}/post | `{post_id}` | Vincula el proyecto a un post después de crearlo (`null` lo desvincula). Requiere Studio; el cliente del proyecto pasa a ser el del post. 400 si el post no existe o es de otro cliente |
 | GET /api/video/{id}/preview | — | Vista previa video/mp4 |
 | GET /api/video/{id}/final | — | Resultado video/mp4 |
 | GET /api/video/{id}/download | — | Resultado como adjunto video.mp4 |

@@ -15,8 +15,13 @@ function summary(item) {
         : t("approval.export", { title: text.slice(0, 80), n });
     } catch { /* fall through */ }
   }
-  return item.preview;
+  const ex = /Exportar (\d{4}) T(\d): .* de (\d+) ingresos y (\d+) gastos/.exec(item.preview || "");
+  if (item.skill === "invoices" && ex) return t("approval.export.invoices", { y: ex[1], q: ex[2], sales: ex[3], costs: ex[4] });
+  return scrub(item.preview);
 }
+
+// Whatever else arrives: never show a folder path, only the file or folder name.
+const scrub = (s) => String(s || "").replace(/(?:[A-Za-z]:)?[\\/](?:[^\s\\/]+[\\/])+([^\s\\/]+)/g, "$1");
 
 export function approvalCard(item, done) {
   const approve = button(t("approval.approve"), { kind: "primary" });

@@ -16,14 +16,18 @@ def euros(cents):
 
 def page(item):
     client = item["billing"]
-    rows = "".join(f'<tr><td>{escape(line["description"])}</td><td>{euros(line["amount"])}</td></tr>'
-                   for line in item["lines"])
+    mixed = data.mixed(item)
+    def own(line):
+        return f" (IVA {line['vat_rate']} %)" if mixed and "vat_rate" in line else ""
+    rows = "".join(f'<tr><td>{escape(line["description"])}{own(line)}</td>'
+                   f'<td>{euros(line["amount"])}</td></tr>' for line in item["lines"])
+    rate = "varios tipos" if mixed else f"{item['vat_rate']} %"
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>{data.NOTICE}</title>
     <h1>{data.NOTICE}</h1><p>{escape(client['name'])} · {escape(client['tax_id'])}
     <br>{escape(client['address'])}</p><p>Fecha {escape(item['date'])} · Vence {escape(item['due'])}</p>
     <p>Referencia externa {escape(item['number'])}</p>
     <table><thead><tr><th>Concepto</th><th>Importe</th></tr></thead><tbody>{rows}</tbody></table>
-    <p>Base {euros(item['base'])}<br>IVA ({item['vat_rate']} %) +{euros(item['vat'])}
+    <p>Base {euros(item['base'])}<br>IVA ({rate}) +{euros(item['vat'])}
     <br>IRPF ({item['irpf_rate']} %) −{euros(item['withheld'])}</p>
     <h2>Total {euros(item['total'])}</h2><footer>{data.NOTICE}</footer></html>"""
 
@@ -56,7 +60,7 @@ def write_csv(folder, report):
             party = row.get("billing", row)
             writer.writerow(map(safe, [
                 "Ingreso" if sale else "Gasto", row["date"], party.get("name", party.get("supplier")),
-                party["tax_id"], row.get("number", ""), row["base"], row.get("vat_rate", ""), row["vat"],
+                party["tax_id"], row.get("number", ""), row["base"], "mixto" if data.mixed(row) else row.get("vat_rate", ""), row["vat"],
                 row.get("irpf_rate", ""), row.get("withheld", ""), row["total"],
                 row.get("category", ""), row.get("paid_with", ""),
                 json.dumps(row["taxes"]) if "taxes" in row else "", "" if sale else filename(row)]))
@@ -73,9 +77,10 @@ def root(ctx):
 def propose(ctx, body, owner):
     report = data.quarter(ctx, **body)
     destination = str(root(ctx))
-    preview = (f"{data.SUMMARY}\nExportar {report['year']} T{report['quarter']} a {destination}: "
+    # The web app parses this exact line to show it in the user's language (see approvals.js).
+    preview = (f"{data.SUMMARY}\nExportar {report['year']} T{report['quarter']}: "
                f"CSV con datos fiscales de {len(report['sales'])} ingresos y "
-               f"{len(report['costs'])} gastos con sus justificantes. {report['totals']} (céntimos)")
+               f"{len(report['costs'])} gastos con sus justificantes")
     return ctx.propose("invoices", "export", dict(report=report, destination=destination), preview, owner)
 
 

@@ -1,8 +1,8 @@
 import * as caps from "../caps.js";
 import { get, post, patch } from "../api.js";
-import { h, clear, button, icon, iconButton, field, toast, skeleton, empty, copyText } from "../dom.js";
+import { h, fill, button, icon, iconButton, field, toast, skeleton, empty, copyText } from "../dom.js";
 import { t } from "../texts.js";
-import { isoDay, parseDay, mondayOf, addDays, plannedDay, plannedTime, plannedInput, dayLabel, shortDay, clock, plain } from "../format.js";
+import { isoDay, parseDay, mondayOf, addDays, plannedDay, plannedTime, plannedInput, dayLabel, daySpan, shortDay, clock, plain } from "../format.js";
 import { openSheet } from "../sheets.js";
 import { approvalCard } from "../approvals.js";
 import { errorBox, codeFor } from "./errors.js";
@@ -19,7 +19,7 @@ const ORDER = ["idea", "draft", "ready", "client_ok", "published"];
 const label = (p) => plain(p.idea) || plain(p.hook) || t("posts.untitled");
 
 export async function render(view, args, ctx) {
-  clear(view).append(skeleton(4));
+  fill(view, skeleton(4));
   if (args[0] && args[0] !== "list") return editor(view, Number(args[0]), ctx);
   return overview(view, args[0] === "list" ? "list" : (localStorage.getItem("hb-posts") || "week"), ctx);
 }
@@ -27,7 +27,7 @@ export async function render(view, args, ctx) {
 async function overview(view, mode, ctx) {
   let clients, posts;
   try { [clients, posts] = await Promise.all([get("studio/clients"), get("studio/posts")]); }
-  catch (e) { return clear(view).append(errorBox(codeFor(e), { retry: () => ctx.rerender() })); }
+  catch (e) { return fill(view, errorBox(codeFor(e), { retry: () => ctx.rerender() })); }
   const names = Object.fromEntries(clients.map((c) => [c.id, c.name]));
   const day = new URLSearchParams(location.hash.split("?")[1] || "").get("day");
   const start = mondayOf(day ? parseDay(day) : new Date());
@@ -37,7 +37,7 @@ async function overview(view, mode, ctx) {
     h("button", { type: "button", "aria-pressed": String(mode === "week"), onclick: () => setMode("week") }, icon("week", 16), h("span", { text: t("posts.week") })),
     h("button", { type: "button", "aria-pressed": String(mode === "list"), onclick: () => setMode("list") }, icon("list", 16), h("span", { text: t("posts.list") })));
   const add = button(t("posts.new"), { kind: "primary", onclick: () => newPost(clients, ctx) }, "plus");
-  clear(view).append(h("header", { class: "page-head" }, h("h1", { text: t("posts.title") }), add), h("div", { class: "row mb4" }, modes));
+  fill(view, h("header", { class: "page-head" }, h("h1", { text: t("posts.title") }), add), h("div", { class: "row mb4" }, modes));
   if (!posts.length) return view.append(empty(t("posts.empty.title"), t("posts.empty.text"),
     button(t("posts.new"), { kind: "primary", onclick: () => newPost(clients, ctx) }, "plus")));
   view.append(mode === "week" ? weekView(posts, names, start, to) : listView(posts, names));
@@ -53,7 +53,7 @@ function weekView(posts, names, start, to) {
   const end = addDays(start, 6);
   const nav = h("div", { class: "weeknav" },
     iconButton("back", t("posts.prev"), () => { location.hash = to(addDays(start, -7)); }),
-    h("h2", { text: `${dayLabel(start, { day: "numeric", month: "short" })} – ${dayLabel(end, { day: "numeric", month: "short" })}` }),
+    h("h2", { text: daySpan(start, end) }),
     button(t("posts.today"), { onclick: () => { location.hash = to(new Date()); } }),
     iconButton("next", t("posts.next"), () => { location.hash = to(addDays(start, 7)); }));
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
@@ -132,7 +132,7 @@ async function editor(view, pid, ctx) {
     const v = read();
     const caption = v.caption || "";
     const short = caption.length > 125;
-    preview.replaceChildren(h("div", { class: "ig" },
+    fill(preview, h("div", { class: "ig" },
       h("div", { class: "ig-head" }, h("span", { class: "avatar", text: (client.name || "?").slice(0, 1).toUpperCase() }), h("span", { text: client.handle || client.name })),
       h("div", { class: "ig-media", "data-type": v.type, text: plain(v.idea, 120) || plain(v.hook, 120) || t("posts.preview_empty") }),
       h("div", { class: "ig-cap" }, h("b", { text: `${client.handle || client.name} ` }), short ? caption.slice(0, 125) : caption, short ? h("span", { class: "more", text: ` … ${t("posts.more")}` }) : null,
@@ -150,7 +150,7 @@ async function editor(view, pid, ctx) {
     open ? assist("rewrite", f.caption, () => f.caption.value) : null,
     tags, field(t("posts.planned"), f.planned));
   const side = h("div", { class: "side stack" }, statusCard(p, history, ctx, save), h("div", { class: "card stack" }, h("h2", { text: t("posts.preview") }), preview));
-  clear(view).append(h("header", { class: "page-head" },
+  fill(view, h("header", { class: "page-head" },
     h("a", { class: "btn quiet", href: "#/posts" }, icon("back", 18), h("span", { text: t("nav.posts") })),
     h("h1", { text: label(p) })), h("div", { class: "editor" }, left, side));
   const toggleScript = () => { view.querySelector("#script-field").hidden = !["reel", "story"].includes(f.type.value); };
@@ -168,15 +168,15 @@ function assistant(task, client, source, apply) {
   box.append(ask, list);
   async function run() {
     ask.disabled = true;
-    list.replaceChildren(h("p", { class: "thinking", text: t("chat.thinking") }));
+    fill(list, h("p", { class: "thinking", text: t("chat.thinking") }));
     try {
       const r = await post("studio/model", { task, client_id: client.id, text: source() });
-      if (r.error) return list.replaceChildren(errorBox(r.error, { retry: run }));
-      list.replaceChildren(...r.items.map((s) => h("div", { class: "proposal" }, h("p", { text: s }),
+      if (r.error) return fill(list, errorBox(r.error, { retry: run }));
+      fill(list, ...r.items.map((s) => h("div", { class: "proposal" }, h("p", { text: s }),
         h("div", { class: "row" }, button(t("assist.use"), { onclick: () => { apply(s); list.replaceChildren(); } }),
           button(t("assist.copy"), { kind: "quiet", onclick: () => copyText(s) }, "copy")))),
         button(t("assist.dismiss"), { kind: "quiet", onclick: () => list.replaceChildren() }));
-    } catch (e) { list.replaceChildren(errorBox(codeFor(e), { retry: run })); } finally { ask.disabled = false; }
+    } catch (e) { fill(list, errorBox(codeFor(e), { retry: run })); } finally { ask.disabled = false; }
   }
   return box;
 }
@@ -211,11 +211,11 @@ function goBack(move) {
 }
 
 async function exportPost(p, box, ctx) {
-  box.replaceChildren(h("p", { class: "thinking", text: t("chat.thinking") }));
+  fill(box, h("p", { class: "thinking", text: t("chat.thinking") }));
   try {
     const proposal = await post(`studio/posts/${p.id}/export`, {});
     const pending = (await get("approvals")).find((a) => a.id === proposal.id);
-    box.replaceChildren(h("p", { class: "hint", text: t("posts.export_wait") }),
-      pending ? approvalCard(pending, () => { box.replaceChildren(h("p", { class: "hint", text: t("posts.export_done") })); ctx.refresh(); }) : null);
-  } catch { box.replaceChildren(errorBox("bad_input")); }
+    fill(box, h("p", { class: "hint", text: t("posts.export_wait") }),
+      pending ? approvalCard(pending, () => { fill(box, h("p", { class: "hint", text: t("posts.export_done") })); ctx.refresh(); }) : null);
+  } catch { fill(box, errorBox("bad_input")); }
 }

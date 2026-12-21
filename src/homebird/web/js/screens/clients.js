@@ -1,5 +1,5 @@
 import { get, post, patch } from "../api.js";
-import { h, clear, button, icon, field, toast, skeleton, empty } from "../dom.js";
+import { h, fill, button, icon, field, toast, skeleton, empty } from "../dom.js";
 import { t } from "../texts.js";
 
 export const needs = "studio";
@@ -13,7 +13,7 @@ export function chipInput(label, values, hint, onChange) {
   const list = [...values];
   const box = h("div", { class: "chips" });
   const input = h("input", { type: "text", enterKeyHint: "done", autocomplete: "off", maxLength: 200 });
-  const draw = () => box.replaceChildren(...list.map((v, i) => h("span", { class: "chip" }, v,
+  const draw = () => fill(box, ...list.map((v, i) => h("span", { class: "chip" }, v,
     h("button", { type: "button", "aria-label": t("common.remove", { name: v }), onclick: () => { list.splice(i, 1); draw(); onChange?.(); } }, icon("close", 14)))));
   const take = () => { const v = input.value.replace(/,$/, "").trim(); const added = v && !list.includes(v); if (added) list.push(v); input.value = ""; draw(); if (added) onChange?.(); };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); take(); } });
@@ -26,12 +26,12 @@ export function chipInput(label, values, hint, onChange) {
 }
 
 export async function render(view, args, ctx) {
-  clear(view).append(skeleton(4));
+  fill(view, skeleton(4));
   if (args[0]) return form(view, args[0] === "new" ? null : Number(args[0]), ctx);
   let clients;
-  try { clients = await get("studio/clients"); } catch { return clear(view).append(empty(t("err.other.title"), t("err.other.text"))); }
+  try { clients = await get("studio/clients"); } catch { return fill(view, empty(t("err.other.title"), t("err.other.text"))); }
   const add = () => button(t("clients.add"), { kind: "primary", onclick: () => ctx.go("#/clients/new") }, "plus");
-  clear(view).append(h("header", { class: "page-head" }, h("h1", { text: t("clients.title") }), clients.length ? add() : null),
+  fill(view, h("header", { class: "page-head" }, h("h1", { text: t("clients.title") }), clients.length ? add() : null),
     clients.length ? h("ul", { class: "list card" }, clients.map((c) => h("li", {},
       h("a", { class: "item", href: `#/clients/${c.id}` }, h("span", { class: "avatar", text: initial(c.name) }),
         h("div", { class: "item-main" }, h("div", { class: "item-title", text: c.name }),
@@ -74,7 +74,7 @@ async function form(view, cid, ctx) {
       ctx.go("#/clients");
     } catch { save.disabled = false; msg.textContent = t("err.other.text"); }
   });
-  clear(view).append(h("header", { class: "page-head" },
+  fill(view, h("header", { class: "page-head" },
     h("a", { class: "btn quiet", href: "#/clients" }, icon("back", 18), h("span", { text: t("nav.clients") })),
     h("h1", { text: cid ? c.name : t("clients.new") })), el);
   if (!cid) f.name.focus();

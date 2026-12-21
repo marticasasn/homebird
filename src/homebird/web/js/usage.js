@@ -1,7 +1,7 @@
 // Quota meter. Paints what GET /api/usage says and nothing more: no endpoint (404) or any error draws nothing,
 // and a number is only shown when the server sent it. An estimate is always called an estimate.
 import { get } from "./api.js";
-import { h } from "./dom.js";
+import { h, fill } from "./dom.js";
 import { t, lang } from "./texts.js";
 
 const LEVELS = new Set(["ok", "low", "out", "unknown"]);
@@ -57,7 +57,7 @@ export function usageBox({ compact = false } = {}) {
   const draw = () => {
     const shown = compact ? line(last) : paint(last || {});
     const el = last && !hushed && shown ? (compact ? shown : h("section", { class: "card" }, h("h2", { text: t("usage.title") }), shown)) : null;
-    box.replaceChildren(...(el ? [el] : []));
+    fill(box, ...(el ? [el] : []));
     box.hidden = !el;
   };
   box.reload = () => get("usage").then((u) => { last = u && typeof u === "object" ? u : null; draw(); }).catch(() => {});

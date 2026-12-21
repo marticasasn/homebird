@@ -14,6 +14,7 @@ export const plannedInput = (p) => (p ? p.slice(0, 16) : "");
 export function dayLabel(d, opts = { weekday: "long", day: "numeric", month: "long" }) {
   return new Intl.DateTimeFormat(lang(), opts).format(d);
 }
+export const daySpan = (a, b) => new Intl.DateTimeFormat(lang(), { day: "numeric", month: "short" }).formatRange(a, b);
 export const shortDay = (d) => dayLabel(d, { weekday: "short", day: "numeric" });
 
 export function clock(seconds) {

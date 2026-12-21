@@ -97,6 +97,20 @@ def poster(file, dest):
          "-vf", "scale=640:-2", "-frames:v", "1", str(dest)])
 
 
+def frame(file, at, dest):
+    """Un fotograma pequeño (240 px de ancho) en el instante `at`, escrito de forma atómica."""
+    dest = Path(dest)
+    part = dest.with_name(dest.name+".part")
+    try:
+        run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{at:.3f}", *source(file), "-an",
+             "-vf", "scale=240:-2", "-frames:v", "1", "-q:v", "6", "-f", "image2", str(part)])
+        if not part.is_file() or part.stat().st_size == 0:
+            raise ValueError("Sin fotograma")
+        part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def sheet(infos, dest):
     args = ["ffmpeg", "-n"]
     for file, info in infos.items():
