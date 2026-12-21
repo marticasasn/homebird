@@ -17,6 +17,10 @@ PAGE = b"""<!doctype html><meta charset=utf-8><title>Homebird</title>
 SCRIPT = b"""
 const post = (path, data) => fetch('/api/'+path, {method:'POST',
  headers:{'Content-Type':'application/json','X-Homebird':'1'},body:JSON.stringify(data)});
+if (location.hostname==="127.0.0.1" && location.hash) {
+ const secret=location.hash.slice(1); history.replaceState(null,"","/");
+ post("open",{secret}).then(r=>r.text()).then(t=>output.textContent=t);
+}
 pair.onclick=async()=>{output.textContent=await (await post('pair',{code:code.value})).text();code.value=''};
 let id;
 send.onclick=async()=>{
@@ -99,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path in ("/", "/test.js"):
             return ("text/html", PAGE) if self.path == "/" else ("application/javascript", SCRIPT)
         jar = SimpleCookie(self.headers.get("Cookie", ""))
+        if self.secure and self.path in ("/api/open", "/api/chatgpt/login"):
+            raise Error(403)
         token = jar[self.key].value if self.key in jar else ""
         replies = Queue()
         self.server.channel.submit((self.command, self.path, data, token), replies)
@@ -107,6 +113,9 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "result":
                 return value
             if kind == "failure":
+                if self.streaming:
+                    self.wfile.write(b'event: error\ndata: {"code":"other"}\n\n')
+                    return
                 raise Error(value)
             if kind == "cookie":
                 self.cookie = value
@@ -122,10 +131,12 @@ class Handler(BaseHTTPRequestHandler):
         status = 200
         try:
             result = self.handle_api()
+        except (ConnectionError, TimeoutError):
+            return  # El trabajador conserva la generación aunque se cierre el navegador.
         except Error as exc:
             status = exc.args[0]
             result = {"error": status}
-        except (CookieError, ValueError, RecursionError):
+        except (CookieError, ValueError, OverflowError, RecursionError):
             status, result = 400, {"error": 400}
         if self.streaming:
             return
@@ -150,6 +161,8 @@ class Web(Channel):
         allowed = origins(port, self.cfg.web.get("origin"))
         self.api = API(app, display)
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        if port == 0:
+            allowed = origins(self.server.server_port, self.cfg.web.get("origin"))
         self.server.origins, self.server.channel = allowed, self
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         if self.telegram:
@@ -172,6 +185,8 @@ class Web(Channel):
     def send(self, chat_id, text, buttons=None):
         if self.telegram:
             self.telegram.send(chat_id, text, buttons)
+        else:
+            self.api.notice(text, buttons)
 
     def submit(self, args, replies):
         try:
@@ -183,11 +198,18 @@ class Web(Channel):
         def emit(kind, value):
             replies.put((kind, value))
         try:
-            result = self.api.request(*args, lambda token: emit("cookie", token), emit)
+            if callable(args):
+                result = args()
+            else:
+                result = self.api.request(*args, lambda token: emit("cookie", token), emit)
+            if callable(result):
+                dispatch = lambda callback: self.requests.put((callback, replies))
+                threading.Thread(target=result, args=(dispatch,), daemon=True).start()
+                return
             emit("result", result)
         except Error as exc:
             emit("failure", exc.args[0])
-        except (CookieError, ValueError, RecursionError):
+        except (CookieError, ValueError, OverflowError, RecursionError):
             emit("failure", 400)
         except Exception:
             self.api.db.rollback()

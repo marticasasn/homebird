@@ -11,12 +11,12 @@ from .openai import _NoRedirect, _answer
 
 def _failure(status, code=None):
     if status == 401:
-        return ProviderError("401 · " + auth.LOGIN)
+        return ProviderError("401 · " + auth.LOGIN, "login_needed")
     if status == 429 or code == "subscription_sharing_usage_limit_exceeded":
         return ProviderError("429 · Límite del plan o de la aplicación alcanzado. "
-                             "Consulta https://chatgpt.com/settings/usage")
+                             "Consulta https://chatgpt.com/settings/usage", "plan_limit")
     if status == 403 or code == "subscription_sharing_user_not_eligible":
-        return ProviderError("403 · Plan o espacio de trabajo no apto o sin permiso")
+        return ProviderError("403 · Plan o espacio de trabajo no apto o sin permiso", "plan_not_eligible")
     return ProviderError(f"ChatGPT · Error {status}")
 
 
@@ -69,6 +69,7 @@ def _inputs(messages, images):
 
 
 class ChatGPT(Provider):
+    accepts_images = True
     name = "chatgpt"
 
     def __init__(self, options=None):
@@ -89,6 +90,8 @@ class ChatGPT(Provider):
         try:
             with self._open("/models", token or auth.access_token()) as response:
                 return [m for m in json.load(response)["models"] if m["visibility"] == "list"]
+        except OSError:
+            raise ProviderError("Sin conexión", code="offline") from None
         except auth.INVALID:
             raise ProviderError("ChatGPT · No se pudo obtener el catálogo") from None
 
@@ -99,6 +102,8 @@ class ChatGPT(Provider):
             body = dict(model=model, input=_inputs(messages, images), stream=True, store=False)
             with self._open("/responses", token, body) as response:
                 yield from _events(response, usage)
+        except OSError:
+            raise ProviderError("Sin conexión", code="offline") from None
         except auth.INVALID:
             raise ProviderError("ChatGPT · Fallo de conexión, credenciales o flujo inválido") from None
 

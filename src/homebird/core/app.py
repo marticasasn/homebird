@@ -198,6 +198,8 @@ class App:
                 skill.tick(self.ctx[name])
         self.scheduler.tick()
         owner = self.auth.owner
+        if owner is None and self.cfg.web.get("enabled") and not self.cfg.token:
+            owner = 0
         if owner is not None:
             self.notifier.flush(lambda text: self.channel.send(owner, text))
 

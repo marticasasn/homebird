@@ -66,7 +66,7 @@ def _request(path, **form):
                 code = error.get("code") if isinstance(error, dict) else error
                 if code in ("invalid_grant", "invalid_refresh_token", "token_expired",
                             "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"):
-                    raise _Expired(LOGIN) from None
+                    raise _Expired(LOGIN, "login_needed") from None
         if exc.code >= 500 and path.endswith("/revoke"):
             raise OSError from None
         raise ProviderError(f"ChatGPT OAuth HTTP {exc.code}") from None
@@ -208,12 +208,12 @@ def access_token():
         label = db.get("active")
         data = json.loads(db.get(label, "{}"))
         if not data.get("access_token"):
-            raise ProviderError(LOGIN)
+            raise ProviderError(LOGIN, "login_needed")
         if DIRECT not in data["scope"].split():
-            raise ProviderError("Uso del plan desactivado. Repite chatgpt login o elige otro proveedor")
+            raise ProviderError("Uso del plan desactivado. Repite chatgpt login o elige otro proveedor", "plan_not_eligible")
         if data["expires"] <= time.time() + 30:
             if not data.get("refresh_token"):
-                raise ProviderError(LOGIN)
+                raise ProviderError(LOGIN, "login_needed")
             try:
                 new = _exchange(data["client_id"], grant_type="refresh_token",
                                 refresh_token=data["refresh_token"])
@@ -221,13 +221,13 @@ def access_token():
                 _clear(db, label, data)
                 raise
             if not new["refresh_token"]:
-                raise ProviderError(LOGIN)
+                raise ProviderError(LOGIN, "login_needed")
             data.update({k: new[k] for k in ("access_token", "refresh_token", "expires", "scope")
                          if k in new})
             db[label] = json.dumps(data)
             paths.write_private(_path(), db)
             if DIRECT not in data["scope"].split():
-                raise ProviderError("Uso del plan desactivado")
+                raise ProviderError("Uso del plan desactivado", "plan_not_eligible")
         return data["access_token"]
 
 

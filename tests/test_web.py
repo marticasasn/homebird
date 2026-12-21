@@ -43,10 +43,15 @@ class WebTests(unittest.TestCase):
         self.addCleanup(conn.close)
         self.app = App(cfg, self.web, {"fake": self.provider}, {}, conn, clock=lambda: self.now)
         self.web.api = API(self.app, self.codes.append)
-        self.web.submit = self.web.process
+        self.web.submit = self.process
         self.remote = "https://private.example"
         self.server = SimpleNamespace(channel=self.web, origins=origins(8765, self.remote))
         self.host = "127.0.0.1:8765"
+
+    def process(self, args, replies):
+        self.web.process(args, replies)
+        while not any(kind in ("result", "failure") for kind, _ in list(replies.queue)):
+            self.web.process(*self.web.requests.get(timeout=2))
 
     def call(self, path, method="GET", data=None, status=200, csrf="1", origin=None, extra=""):
         body = json.dumps(data).encode() if data is not None else b""
@@ -118,7 +123,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call(path)[1]["text"], "ab")
         self.call(thread, "DELETE")
         self.call(path, status=404)
-        self.assertEqual(self.call("/api/threads"), [])
+        self.assertEqual(self.call("/api/threads")[0]["title"], "Homebird")
 
     def test_images_fallback_and_limits(self):
         self.pair()
@@ -129,7 +134,7 @@ class WebTests(unittest.TestCase):
             return self.call(path, "POST", {"text": "hola", "image": base64.b64encode(raw).decode()}, status)
 
         for raw in (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"RIFF0000WEBP", b"0000ftypheic"):
-            self.assertIn(b"echo: hola", send(raw))
+            self.assertIn(b"HEIC" if raw.endswith(b"heic") else b"no puede ver", send(raw))
             image = self.call(path)[-2]["image"]
             self.assertEqual(self.call("/api/images/" + image), raw)
         send(b"html", 415)
@@ -180,12 +185,11 @@ class WebTests(unittest.TestCase):
         del self.web.submit
         path = "/api/threads/1/messages"
         with ThreadPoolExecutor(2) as pool:
-            futures = [pool.submit(self.call, path, "POST", {"text": "hola"}) for _ in range(2)]
-            for _ in futures:
-                self.web.process(*self.web.requests.get(timeout=2))
-            for future in futures:
+            for _ in range(2):
+                future = pool.submit(self.call, path, "POST", {"text": "hola"})
+                self.process(*self.web.requests.get(timeout=2))
                 self.assertIn(b"event: done", future.result())
-        self.web.submit = self.web.process
+        self.web.submit = self.process
         self.assertEqual(len(self.call(path)), 4)
         self.app.cfg.daily_limit = 2
         self.call(path, "POST", {"text": "hola"}, 429)
@@ -229,3 +233,124 @@ class WebTests(unittest.TestCase):
         main()
         self.assertIs(run.call_args.args[0].channel, telegram.return_value)
         self.assertEqual(server.call_count, 2)
+
+    def test_notices_no_telegram(self):
+        self.app.cfg.web = {"enabled": True}
+        self.app.auth.allowed = set()
+        self.web.api = API(self.app, self.codes.append)
+        self.pair()
+        self.app.notifier.add("Recordatorio", "high")
+        with patch.object(self.web, "poll", return_value=[]):
+            self.app.step()
+        self.app.send_proposal(0, "abcd", "hash", "studio", "export", "Exportar")
+        self.web.api = API(self.app, self.codes.append)
+        self.assertEqual(self.call("/api/threads")[0]["unread"], 2)
+        messages = self.call("/api/threads/0/messages")
+        self.assertEqual(messages[0]["text"], "Recordatorio")
+        self.assertIn("ok:abcd:hash", messages[1]["buttons"])
+        self.assertEqual(self.call("/api/threads")[0]["unread"], 0)
+        self.call("/api/threads/0", "DELETE", status=409)
+
+    def test_stop_and_disconnect(self):
+        from queue import Queue
+        from threading import Event
+
+        self.pair()
+        self.call("/api/threads", "POST")
+        path = "/api/threads/1/messages"
+        release = Event()
+        self.addCleanup(release.set)
+
+        def stream(messages, model):
+            yield "principio"
+            release.wait(3)
+            yield " final"
+
+        self.provider.stream = stream
+        args = ("POST", path, {"text": "hola"}, self.cookie.split("=")[1])
+        replies = Queue()
+        self.web.process(args, replies)
+        self.assertEqual(replies.get(timeout=1)[0], "start")
+        self.assertEqual(replies.get(timeout=1)[0], "delta")
+        self.assertFalse(release.is_set())
+        self.call("/api/tasks")
+        self.call("/api/threads/1/stop", "POST")
+        last = self.call(path)[-1]
+        self.assertEqual((last["text"], last["interrupted"]), ("principio", 1))
+        release.set()
+        self.web.process(args, Queue())  # El navegador ya no consume la cola.
+        self.web.process(*self.web.requests.get(timeout=2))
+        self.assertEqual(self.call(path)[-1]["text"], "principio final")
+
+    def test_session_local(self):
+        from threading import Event
+        from homebird.core import chatgpt_auth as auth
+
+        self.pair()
+        release = Event()
+        self.addCleanup(release.set)
+        with patch.object(auth, "login", side_effect=lambda: release.wait(2)), \
+                patch.object(auth, "status", return_value="Sin sesión"):
+            self.call("/api/chatgpt/login", "POST")
+            self.assertEqual(self.call("/api/chatgpt/status")["state"], "login")
+            self.call("/api/chatgpt/logout", "POST", status=409)
+            release.set()
+        self.host = "private.example"
+        self.call("/api/chatgpt/login", "POST", status=403)
+        self.call("/api/open", "POST", status=403)
+
+    def test_studio(self):
+        from homebird.core.skills import load
+        cfg = self.app.cfg
+        self.app = App(cfg, self.web, self.app.providers, load(["studio"]), self.app.db)
+        self.web.api = API(self.app, self.codes.append)
+        self.pair()
+        root = "/api/studio/"
+        self.call(root + "clients", "POST", {"name": "Taller"})
+        self.call(root + "clients/1", "PATCH", {"tone": "cercano"})
+        self.assertEqual(self.call(root + "gaps", "POST")[0]["tone"], "cercano")
+        self.provider.answers = ["mal", '["a","b","c"]']
+        task = {"client_id": 1, "task": "hooks"}
+        self.assertEqual(self.call(root + "model", "POST", task)["items"], ["a", "b", "c"])
+        self.assertEqual(len(self.provider.calls), 2)
+        self.assertEqual(self.call(root + "posts"), [])
+        self.call(root + "posts", "POST", {"client_id": 1, "type": "photo"})
+        post = root + "posts/1"
+        for state in ("draft", "ready", "draft", "ready", "client_ok", "draft",
+                      "ready", "client_ok", "published"):
+            self.call(post + "/status", "POST", {"status": state, "reason": "Corregir"})
+            if state == "draft":
+                self.call(post, "PATCH", {"caption": "Edición"})
+        self.call(post + "/status", "POST", {"status": "draft", "reason": "Corregir"}, 400)
+        history = self.call(post + "/history")
+        self.assertEqual(sum(r["reason"] == "Corregir" for r in history), 2)
+        self.assertEqual(self.call("/api/approvals"), [])
+
+    def test_codes(self):
+        from homebird.providers.chatgpt import _failure
+        self.pair()
+        self.call("/api/threads", "POST")
+        for failure, code in ((_failure(401), b"login_needed"), (_failure(403), b"plan_not_eligible"),
+                              (_failure(429), b"plan_limit"), (OSError("oculto"), b"offline"),
+                              (ValueError("oculto"), b"other")):
+            self.provider.stream = Mock(side_effect=failure)
+            body = self.call("/api/threads/1/messages", "POST", {"text": "hola"})
+            self.assertIn(code, body)
+            self.assertNotIn(b"oculto", body)
+
+    def test_expired_open(self):
+        from homebird.core import web_open
+        self.app.cfg.web = {"enabled": True}
+        with patch("webbrowser.open", return_value=True) as browser, patch("time.time", return_value=self.now):
+            web_open.launch(self.app.cfg)
+        secret = browser.call_args.args[0].split("#")[1]
+        self.now += 91
+        self.call("/api/open", "POST", {"secret": secret}, 403)
+
+    def test_logout(self):
+        from threading import Event
+        self.pair()
+        called = Event()
+        with patch("homebird.core.chatgpt_auth.logout", side_effect=called.set):
+            self.assertEqual(self.call("/api/chatgpt/logout", "POST"), {"state": "logout"})
+            self.assertTrue(called.wait(1))

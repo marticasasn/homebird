@@ -24,12 +24,22 @@ def morning(ctx, msg, args):
 
 def save(ctx, payload):
     fn = data.save_client if payload["kind"] == "client" else data.save_post
-    return f"Guardado #{fn(ctx, payload['values'], payload['id'])}"
+    key = fn(ctx, payload["values"], payload["id"])
+    return key if payload.get("return_id") else f"Guardado #{key}"
 
 
 def change(ctx, payload):
-    data.transition(ctx, payload["id"], payload["status"])
+    data.transition(ctx, payload["id"], payload["status"], payload.get("reason"))
     return "Estado actualizado"
+
+
+def propose_export(ctx, pid, owner):
+    payload = dict(post=data.post(ctx, pid), roots=list(map(str, roots(ctx))))
+    preview = "Copiar medios y crear carpeta con texto, etiquetas y lista de control\n"
+    preview += json.dumps(payload, ensure_ascii=False)
+    if len(preview) > 3600:
+        raise ValueError("Vista previa demasiado larga")
+    return ctx.propose("studio", "export", payload, preview, owner)
 
 
 def command(ctx, msg, args):
@@ -52,12 +62,7 @@ def command(ctx, msg, args):
             payload = dict(id=int(parts[0]), status=parts[1])
             return ctx.propose("studio", "change", payload, "Estado", msg.chat_id)
         if op == "export":
-            payload = dict(post=data.post(ctx, int(rest)), roots=list(map(str, roots(ctx))))
-            preview = "Copiar medios y crear carpeta con texto, etiquetas y lista de control\n"
-            preview += json.dumps(payload, ensure_ascii=False)
-            if len(preview) > 3600:
-                return "Vista previa demasiado larga"
-            return ctx.propose("studio", "export", payload, preview, msg.chat_id)
+            return propose_export(ctx, int(rest), msg.chat_id)
     except (ValueError, OverflowError, OSError, RecursionError):
         return "Revisa los datos y la configuración. " + HELP
     return HELP

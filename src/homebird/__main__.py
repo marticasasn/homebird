@@ -16,6 +16,9 @@ def main():
         return cli(sys.argv[2:])
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     cfg = config.load()
+    if sys.argv[1:2] == ["open"]:
+        from .core.web_open import launch
+        return launch(cfg)
     web = Web(cfg, Telegram(cfg.token) if cfg.token else None) if cfg.web.get("enabled") else None
     if not cfg.token and not web:
         sys.exit("HOMEBIRD_TELEGRAM_TOKEN is not set (see .env.example).")

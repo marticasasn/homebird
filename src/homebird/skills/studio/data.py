@@ -20,6 +20,8 @@ def setup(ctx):
         id INTEGER PRIMARY KEY, post_id INTEGER REFERENCES studio_posts(id),
         status TEXT NOT NULL, changed REAL NOT NULL);
     """)
+    if "reason" not in {r[1] for r in ctx.db.execute("PRAGMA table_info(studio_history)")}:
+        ctx.db.execute("ALTER TABLE studio_history ADD COLUMN reason TEXT")
 
 
 def fields(schema, values):
@@ -90,14 +92,14 @@ def post(ctx, pid):
     return unpack(row, ctx.tz)
 
 
-def record(ctx, pid, status):
-    ctx.db.execute("INSERT INTO studio_history(post_id,status,changed) VALUES(?,?,?)",
-                   (pid, status, ctx.clock()))
+def record(ctx, pid, status, reason=None):
+    ctx.db.execute("INSERT INTO studio_history(post_id,status,changed,reason) VALUES(?,?,?,?)",
+                   (pid, status, ctx.clock(), reason))
 
 
 def history(ctx, pid):
     return [dict(r) for r in ctx.db.execute(
-        "SELECT status,changed FROM studio_history WHERE post_id=? ORDER BY id", (positive(pid),))]
+        "SELECT status,changed,reason FROM studio_history WHERE post_id=? ORDER BY id", (positive(pid),))]
 
 
 def save_post(ctx, values, pid=None):
@@ -127,16 +129,23 @@ def save_post(ctx, values, pid=None):
     return pid
 
 
-def transition(ctx, pid, status):
+def transition(ctx, pid, status, reason=None):
     if status not in STATES[1:]:
         raise ValueError("Estado inválido")
     previous = STATES[STATES.index(status)-1]
+    current = post(ctx, pid)["status"]
+    if status == "draft" and current in ("ready", "client_ok"):
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("Falta motivo")
+        previous = current
+    else:
+        reason = None
     with ctx.db:
         result = ctx.db.execute("UPDATE studio_posts SET status=? WHERE id=? AND status=?",
                                 (status, positive(pid), previous))
         if not result.rowcount:
             raise ValueError("Transición inválida")
-        record(ctx, pid, status)
+        record(ctx, pid, status, reason)
 
 
 def today(ctx):
