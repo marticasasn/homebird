@@ -1,5 +1,7 @@
 # Quickstart
 
+On a Mac, for the app without Telegram, see [mac.md](mac.md).
+
 Goal: a working bot in about 15 minutes. You need Python 3.11+ and a Telegram account.
 
 ## 1. Create the bot

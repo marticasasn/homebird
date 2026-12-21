@@ -5,6 +5,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versions follow
 ## [Unreleased]
 
 ### Added
+- Mac installer (`mac/install.sh`): no administrator password; its own Python and ffmpeg with pinned
+  checksums, an app to double-click and start at login. Not tried on a real Mac yet. See `docs/mac.md`.
 - Guided setup by chat (`/setup` and the first message of the allowed user): fixed questions,
   no model; saves the profile in the database and `memory/profile.md`, and creates the chosen
   recipe tasks. Can be repeated.

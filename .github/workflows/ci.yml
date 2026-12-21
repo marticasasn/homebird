@@ -39,6 +39,28 @@ jobs:
           PYTHONTZPATH: ${{ runner.os == 'Windows' && format('{0}/zoneinfo', runner.temp) || '/usr/share/zoneinfo' }}
       - run: pip install -e . && python doctor.py --help
 
+  mac-installer:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash mac/install.sh
+      - name: The service answers and the app is valid
+        run: |
+          curl -fsS http://127.0.0.1:8765/manifest.webmanifest
+          codesign --verify --strict "$HOME/Applications/Homebird.app"
+          "$HOME/Library/Application Support/Homebird/runtime/bin/ffmpeg" -hide_banner -version
+      - name: Updating keeps the settings
+        run: |
+          CONFIG="$HOME/Library/Application Support/Homebird/config.toml"
+          echo "# kept" >> "$CONFIG"
+          bash mac/install.sh
+          test "$(tail -n 1 "$CONFIG")" = "# kept"
+      - name: Removing keeps the data
+        run: |
+          bash mac/install.sh --remove
+          test ! -e "$HOME/Applications/Homebird.app"
+          test -f "$HOME/Library/Application Support/Homebird/config.toml"
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:

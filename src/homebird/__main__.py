@@ -17,6 +17,9 @@ def main():
     if sys.argv[1:2] == ["chatgpt"]:
         from .core.chatgpt_auth import cli
         return cli(sys.argv[2:])
+    if sys.argv[1:2] in (["mac-setup"], ["mac-open"], ["mac-remove"]):
+        from .core.mac import cli
+        return cli(sys.argv[1])
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     cfg = config.load()
     if sys.argv[1:2] == ["open"]:
