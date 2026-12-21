@@ -234,10 +234,10 @@ class App:
             return
         self.reply(msg, self.model_answer(text, route))
 
-    def over_limit(self):
+    def over_limit(self, incoming=0):
         tz = ZoneInfo(self.cfg.timezone)
         start = datetime.fromtimestamp(self.clock(), tz).replace(hour=0, minute=0, second=0)
-        return self.queue.count_today(int(start.timestamp())) > self.cfg.daily_limit
+        return self.queue.count_today(int(start.timestamp())) + incoming > self.cfg.daily_limit
 
     def on_command(self, msg, cmd, args):
         if cmd == "setup" or (cmd == "start" and get_setting(self.db, "profile") is None):
@@ -267,7 +267,7 @@ class App:
         self.reply(msg, "Unknown command. /help")
 
     def show_pending(self, msg):
-        rows = self.approvals.pending()
+        rows = self.approvals.pending(msg.user_id) if msg.chat_id == msg.user_id else []
         if not rows:
             return self.reply(msg, "Nothing waiting for approval.")
         for r in rows:
@@ -293,6 +293,8 @@ class App:
             return self.say(msg, self.setup.answer(msg.chat_id, button=msg.button))
         if kind in ("tp", "td"):
             return self.reply(msg, self.task_button(kind, int(rest)) if rest.isdigit() else "Unknown button.")
+        if msg.chat_id != msg.user_id:
+            return self.reply(msg, "Use your private chat.")
         pid, _, short_hash = rest.partition(":")
         if kind == "ok":
             _, text = self.approvals.approve(pid, short_hash, msg.user_id, self.execute)

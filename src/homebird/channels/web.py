@@ -1,0 +1,209 @@
+"""HTTP local. El proxy HTTPS debe conservar Host y Origin."""
+import json
+import re
+import threading
+import time
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from queue import Empty, Full, Queue
+
+from .base import Channel
+from ..core.web import API, Error, YEAR
+
+PAGE = b"""<!doctype html><meta charset=utf-8><title>Homebird</title>
+<input id=code placeholder=Codigo><button id=pair>Vincular</button>
+<input id=msg placeholder=Mensaje><button id=send>Enviar</button>
+<pre id=output></pre><script src="/test.js"></script>"""
+SCRIPT = b"""
+const post = (path, data) => fetch('/api/'+path, {method:'POST',
+ headers:{'Content-Type':'application/json','X-Homebird':'1'},body:JSON.stringify(data)});
+pair.onclick=async()=>{output.textContent=await (await post('pair',{code:code.value})).text();code.value=''};
+let id;
+send.onclick=async()=>{
+ id ||= (await (await post('threads',{})).json()).id;
+ const r=await post('threads/'+id+'/messages',{text:msg.value});
+ output.textContent='';
+ for await(const part of r.body.pipeThrough(new TextDecoderStream())) output.textContent+=part;
+};
+"""
+
+
+def origins(port, remote):
+    local = f"127.0.0.1:{port}" if port != 80 else "127.0.0.1"
+    result = {local: "http://" + local}
+    if remote:
+        if not re.fullmatch(r"https://[a-z0-9][a-z0-9.-]*(?::[0-9]+)?", remote):
+            raise ValueError("web.origin requiere un origen HTTPS sin ruta")
+        if remote[8:] in result:
+            raise ValueError("Host duplicado")
+        result[remote[8:]] = remote
+    return result
+
+
+def display(code):
+    try:
+        with open("/dev/tty", "w") as tty:
+            print("Homebird · código de vinculación (10 min)", code, file=tty)
+    except OSError:
+        pass  # Nunca enviar el código a stdout, stderr ni al registro.
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 20
+
+    def log_message(self, *args):
+        pass
+
+    def headers_for(self, status, mime, cookie=None):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
+                         "connect-src 'self'; img-src 'self'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'")
+        if cookie:
+            secure = "; Secure" if self.secure else ""
+            self.send_header("Set-Cookie", f"{self.key}={cookie}; Path=/; Max-Age={YEAR}; "
+                             f"HttpOnly; SameSite=Strict{secure}")
+        self.end_headers()
+
+    def check(self):
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or hosts[0] not in self.server.origins:
+            raise Error(403)
+        origin = self.server.origins[hosts[0]]
+        self.secure = origin.startswith("https:")
+        self.key = "__Host-homebird" if self.secure else "homebird"
+        if self.command != "GET":
+            if (self.headers.get_all("Origin") != [origin] or
+                    self.headers.get_all("X-Homebird") != ["1"]):
+                raise Error(403)
+        lengths = self.headers.get_all("Content-Length", ["0"])
+        if "Transfer-Encoding" in self.headers or len(lengths) != 1 or not lengths[0].isdigit():
+            raise Error(400)
+        size = int(lengths[0])
+        if size > (12 << 20 if self.path.endswith("/messages") else 65536):
+            raise Error(413)
+        if not size:
+            return {}
+        if self.headers.get_content_type() != "application/json":
+            raise Error(415)
+        data = json.loads(self.rfile.read(size))
+        if not isinstance(data, dict):
+            raise Error(400)
+        return data
+
+    def handle_api(self):
+        data = self.check()
+        if self.command == "GET" and self.path in ("/", "/test.js"):
+            return ("text/html", PAGE) if self.path == "/" else ("application/javascript", SCRIPT)
+        jar = SimpleCookie(self.headers.get("Cookie", ""))
+        token = jar[self.key].value if self.key in jar else ""
+        replies = Queue()
+        self.server.channel.submit((self.command, self.path, data, token), replies)
+        while True:
+            kind, value = replies.get()
+            if kind == "result":
+                return value
+            if kind == "failure":
+                raise Error(value)
+            if kind == "cookie":
+                self.cookie = value
+                continue
+            if not self.streaming:
+                self.streaming = True
+                self.headers_for(200, "text/event-stream")
+            self.wfile.write(f"event: {kind}\ndata: {json.dumps(value)}\n\n".encode())
+            self.wfile.flush()
+
+    def respond(self):
+        self.streaming, self.cookie = False, None
+        status = 200
+        try:
+            result = self.handle_api()
+        except Error as exc:
+            status = exc.args[0]
+            result = {"error": status}
+        except (CookieError, ValueError, RecursionError):
+            status, result = 400, {"error": 400}
+        if self.streaming:
+            return
+        if isinstance(result, tuple):
+            mime, body = result
+        else:
+            mime, body = "application/json", json.dumps(result).encode()
+        self.headers_for(status, mime, self.cookie)
+        self.wfile.write(body)
+
+    do_GET = do_POST = do_DELETE = do_PATCH = respond
+
+
+class Web(Channel):
+    def __init__(self, cfg, telegram=None):
+        self.telegram, self.cfg = telegram, cfg
+        self.requests, self.inbox = Queue(64), Queue(1)
+        self.server = None
+
+    def start(self, app):
+        port = self.cfg.web.get("port", 8765)
+        allowed = origins(port, self.cfg.web.get("origin"))
+        self.api = API(app, display)
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.server.origins, self.server.channel = allowed, self
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        if self.telegram:
+            threading.Thread(target=self.listen, daemon=True).start()
+
+    def close(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+    def listen(self):
+        while self.server:
+            batch = self.telegram.poll()
+            if batch:
+                self.inbox.put(batch)
+            else:
+                time.sleep(0.5)
+
+    def send(self, chat_id, text, buttons=None):
+        if self.telegram:
+            self.telegram.send(chat_id, text, buttons)
+
+    def submit(self, args, replies):
+        try:
+            self.requests.put_nowait((args, replies))
+        except Full:
+            raise Error(503)
+
+    def process(self, args, replies):
+        def emit(kind, value):
+            replies.put((kind, value))
+        try:
+            result = self.api.request(*args, lambda token: emit("cookie", token), emit)
+            emit("result", result)
+        except Error as exc:
+            emit("failure", exc.args[0])
+        except (CookieError, ValueError, RecursionError):
+            emit("failure", 400)
+        except Exception:
+            self.api.db.rollback()
+            emit("failure", 500)
+
+    def poll(self):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if self.api.now() >= self.api.until:
+                self.api.issue()
+            try:
+                return self.inbox.get_nowait()
+            except Empty:
+                pass
+            try:
+                self.process(*self.requests.get(timeout=0.25))
+            except Empty:
+                pass
+        return []

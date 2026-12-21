@@ -74,7 +74,7 @@ class Approvals:
     def approve(self, pid, button_hash, user, execute):
         """Returns (ok, message). execute(skill, action, payload) -> str."""
         row = self._row(pid)
-        if row is None:
+        if row is None or row["chat_id"] != user:
             return False, "Unknown proposal."
         if row["status"] != "pending":
             self._audit(pid, "refused", user, f"status={row['status']}")
@@ -106,17 +106,18 @@ class Approvals:
 
     def reject(self, pid, user):
         cur = self.db.execute("UPDATE proposals SET status='rejected' "
-                              "WHERE id=? AND status='pending'", (pid,))
+                              "WHERE id=? AND status='pending' AND chat_id=?", (pid, user))
         self.db.commit()
         if cur.rowcount:
             self._audit(pid, "rejected", user)
             return "Rejected. Nothing was done."
         return "Nothing to reject."
 
-    def pending(self):
+    def pending(self, owner=None):
         return self.db.execute("SELECT id, skill, action, preview, payload_hash, expires_at "
                                "FROM proposals WHERE status='pending' AND expires_at>? "
-                               "ORDER BY created_at", (self.clock(),)).fetchall()
+                               "AND (? IS NULL OR chat_id=?) ORDER BY created_at",
+                               (self.clock(), owner, owner)).fetchall()
 
     def audit_log(self, limit=20):
         return self.db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?",

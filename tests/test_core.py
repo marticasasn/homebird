@@ -68,37 +68,37 @@ class ApprovalTests(unittest.TestCase):
 
     def test_runs_once(self):
         p = self.ap.propose("s", "a", {"x": 1}, "do x", 1)
-        self.assertTrue(self.ap.approve(p.id, p.hash, 111, self.execute)[0])
-        self.assertFalse(self.ap.approve(p.id, p.hash, 111, self.execute)[0])
+        self.assertTrue(self.ap.approve(p.id, p.hash, 1, self.execute)[0])
+        self.assertFalse(self.ap.approve(p.id, p.hash, 1, self.execute)[0])
         self.assertEqual(len(self.ran), 1)
 
     def test_wrong_hash_refused(self):
         p = self.ap.propose("s", "a", {"x": 1}, "do x", 1)
-        self.assertFalse(self.ap.approve(p.id, "0" * 12, 111, self.execute)[0])
+        self.assertFalse(self.ap.approve(p.id, "0" * 12, 1, self.execute)[0])
         self.assertEqual(self.ran, [])
 
     def test_tampered_payload_refused(self):
         p = self.ap.propose("s", "a", {"x": 1}, "do x", 1)
         self.ap.db.execute("UPDATE proposals SET payload='{\"x\": 2}'")
-        self.assertFalse(self.ap.approve(p.id, p.hash, 111, self.execute)[0])
+        self.assertFalse(self.ap.approve(p.id, p.hash, 1, self.execute)[0])
         self.assertEqual(self.ran, [])
 
     def test_expires_after_24h(self):
         p = self.ap.propose("s", "a", {}, "x", 1)
         self.clock.t += 24 * 3600 + 1
-        ok, msg = self.ap.approve(p.id, p.hash, 111, self.execute)
+        ok, msg = self.ap.approve(p.id, p.hash, 1, self.execute)
         self.assertFalse(ok)
         self.assertIn("expired", msg)
         self.assertEqual(self.ap.pending(), [])
 
     def test_reject_then_approve_fails(self):
         p = self.ap.propose("s", "a", {}, "x", 1)
-        self.ap.reject(p.id, 111)
-        self.assertFalse(self.ap.approve(p.id, p.hash, 111, self.execute)[0])
+        self.ap.reject(p.id, 1)
+        self.assertFalse(self.ap.approve(p.id, p.hash, 1, self.execute)[0])
 
     def test_audit_trail(self):
         p = self.ap.propose("s", "a", {}, "x", 1)
-        self.ap.approve(p.id, p.hash, 111, self.execute)
+        self.ap.approve(p.id, p.hash, 1, self.execute)
         events = [r["event"] for r in reversed(self.ap.audit_log())]
         self.assertEqual(events, ["proposed", "approved", "executed"])
 
@@ -106,7 +106,7 @@ class ApprovalTests(unittest.TestCase):
         def boom(*a):
             raise RuntimeError("secret detail")
         p = self.ap.propose("s", "a", {}, "x", 1)
-        ok, msg = self.ap.approve(p.id, p.hash, 111, boom)
+        ok, msg = self.ap.approve(p.id, p.hash, 1, boom)
         self.assertFalse(ok)
         self.assertNotIn("secret", msg)
 

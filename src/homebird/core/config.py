@@ -29,6 +29,7 @@ class Config:
     skills: list = field(default_factory=lambda: ["reminders"])
     skill_options: dict = field(default_factory=dict)
     provider_keys: dict = field(default_factory=dict, repr=False)
+    web: dict = field(default_factory=dict)
 
 
 def parse_users(raw):
@@ -66,5 +67,6 @@ def load(env=None, path=None):
     if "routes" in data:
         cfg.routes = data["routes"]
     cfg.providers = data.get("providers", {})
+    cfg.web = data.get("web", {})
     cfg.skill_options = data.get("skill", {})
     return cfg
