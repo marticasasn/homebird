@@ -41,7 +41,9 @@ class VideoTests(unittest.TestCase):
         self.assertEqual(cuts(6, [(0, 6)]), [(0, 6)])
         self.assertEqual(cuts(6, [(0, 2), (4, 6)]), [(1.8, 4.2)])
 
-    def test_command(self):
+    @patch.object(engine, "filters", return_value=dict.fromkeys(
+        ("zscale", "tonemap", "ass", "subtitles", "loudnorm"), True))
+    def test_command(self, filters):
         self.clip["file"] = __file__
         self.plan["title"] = "evil"
         args = engine.command(self.plan, {__file__: dict(audio=False, hdr=True)}, False)
