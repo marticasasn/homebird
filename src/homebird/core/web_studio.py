@@ -1,8 +1,10 @@
 """Operaciones explícitas del propietario."""
 import re
 from dataclasses import asdict
+from functools import partial
+from pathlib import Path
 
-from ..skills.studio import data, model, skill
+from ..skills.studio import data, export, model, skill
 
 
 def studio(api, method, path, body, event):
@@ -22,6 +24,8 @@ def studio(api, method, path, body, event):
         prompt = model.prompt(task, data.client(ctx, body.get("client_id")), text)
         messages = [dict(role=k, content=v) for k, v in prompt.items()]
         return api.generate(messages, event, task=task)
+    if method == "GET" and (match := re.fullmatch("posts/([0-9]+)/media/([0-9]+)", path)):
+        return media(ctx, int(match[1]), int(match[2]))
     match = re.fullmatch("(clients|posts)(?:/([0-9]+)(?:/(history|status|export))?)?", path)
     if not match:
         raise Error(404)
@@ -56,6 +60,19 @@ def studio(api, method, path, body, event):
     if type(saved_id) is not int:
         raise Error(400)
     return read(ctx, saved_id)
+
+
+def media(ctx, key, index):
+    from ..channels.video_http import MIMES, Media
+    from .web import Error
+    names = data.post(ctx, key)["media"]
+    if index >= len(names) or Path(names[index]).suffix.lower() not in MIMES:
+        raise Error(404)
+    try:
+        root, _ = export.roots(ctx)
+    except (ValueError, OSError):
+        raise Error(404) from None
+    return Media(Path(names[index]), False, partial(export.source, root, names[index]))
 
 
 def local(ctx, action, payload, owner):

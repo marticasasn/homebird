@@ -368,6 +368,16 @@ class WebTests(unittest.TestCase):
         self.call("/api/modules", "PATCH", {"video": False})
         self.call("/api/video", status=404)
 
+    def test_engine_choice_is_shared_by_every_device(self):
+        self.call("/api/engine", status=401)
+        self.pair()
+        self.assertIsNone(self.call("/api/engine")["engine"])
+        for bad in ("other", None, ["chatgpt"]):
+            self.call("/api/engine", "PATCH", {"engine": bad}, 400)
+        self.call("/api/engine", "PATCH", {"engine": "chatgpt"})
+        self.pair()
+        self.assertEqual(self.call("/api/engine")["engine"], "chatgpt")
+
     def test_codes(self):
         from homebird.providers.chatgpt import _failure
         self.pair()

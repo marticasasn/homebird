@@ -1,4 +1,5 @@
 import errno
+import os
 import re
 import shutil
 from dataclasses import dataclass
@@ -6,6 +7,8 @@ from dataclasses import dataclass
 from ..core.web import Error
 from ..core.video import engine
 
+MIMES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+         ".mp4": "video/mp4", ".mov": "video/quicktime"}
 CHUNK = re.compile(r"/api/video/\d+/files/\d+/\d+")
 
 
@@ -84,10 +87,15 @@ class Upload:
 class Media:
     path: object
     download: bool
+    opener: object = None  # Abre el archivo sin seguir enlaces cuando la ruta viene de una publicación.
 
     def send(self, handler):
-        with self.path.open("rb") as src:
-            size = self.path.stat().st_size
+        try:
+            file = self.opener() if self.opener else self.path.open("rb")
+        except (OSError, ValueError):
+            raise Error(404) from None
+        with file as src:
+            size = os.fstat(src.fileno()).st_size
             header = handler.headers.get("Range")
             bounds = interval(header, size)
             if not bounds:
@@ -100,7 +108,7 @@ class Media:
                 extra["Content-Range"] = f"bytes {start}-{end}/{size}"
             if self.download:
                 extra["Content-Disposition"] = 'attachment; filename="video.mp4"'
-            mime = "image/jpeg" if self.path.suffix == ".jpg" else "video/mp4"
+            mime = MIMES.get(self.path.suffix.lower(), "video/mp4")
             handler.headers_for(206 if header else 200, mime, extra=extra)
             src.seek(start)
             while count:

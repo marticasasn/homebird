@@ -128,13 +128,20 @@ async function editor(view, pid, ctx) {
     toast(t("posts.applied"), { label: t("common.undo"), run: () => { target.value = before; changed(); } });
   });
   const preview = h("div", {});
+  const media = (p.media || []).map((name, n) => {
+    const src = `/api/studio/posts/${pid}/media/${n}`;
+    if (/\.(jpe?g|png|webp)$/i.test(name)) return h("img", { class: "ig-file", src, alt: t("posts.media", { n: n + 1 }) });
+    // #t makes iPhone show the first frame instead of a black box
+    if (/\.(mp4|mov)$/i.test(name)) return h("video", { class: "ig-file", controls: true, playsInline: true, preload: "metadata", src: `${src}#t=0.1`, "aria-label": t("posts.media", { n: n + 1 }) });
+    return null;
+  }).filter(Boolean);
   function drawPreview() {
     const v = read();
     const caption = v.caption || "";
     const short = caption.length > 125;
     fill(preview, h("div", { class: "ig" },
       h("div", { class: "ig-head" }, h("span", { class: "avatar", text: (client.name || "?").slice(0, 1).toUpperCase() }), h("span", { text: client.handle || client.name })),
-      h("div", { class: "ig-media", "data-type": v.type, text: plain(v.idea, 120) || plain(v.hook, 120) || t("posts.preview_empty") }),
+      media.length ? media : h("div", { class: "ig-media", "data-type": v.type, text: plain(v.idea, 120) || plain(v.hook, 120) || t("posts.preview_empty") }),
       h("div", { class: "ig-cap" }, h("b", { text: `${client.handle || client.name} ` }), short ? caption.slice(0, 125) : caption, short ? h("span", { class: "more", text: ` … ${t("posts.more")}` }) : null,
         v.hashtags.length ? h("div", { class: "ig-tags", text: v.hashtags.map((x) => `#${x}`).join(" ") }) : null),
       h("p", { class: "ig-note", text: t("posts.preview_note") })),
@@ -152,7 +159,7 @@ async function editor(view, pid, ctx) {
   const side = h("div", { class: "side stack" }, statusCard(p, history, ctx, save), h("div", { class: "card stack" }, h("h2", { text: t("posts.preview") }), preview));
   fill(view, h("header", { class: "page-head" },
     h("a", { class: "btn quiet", href: "#/posts" }, icon("back", 18), h("span", { text: t("nav.posts") })),
-    h("h1", { text: label(p) })), h("div", { class: "editor" }, left, side));
+    h("h1", { text: label(p) })), h("div", { class: open ? "editor" : "editor closed" }, left, side));
   const toggleScript = () => { view.querySelector("#script-field").hidden = !["reel", "story"].includes(f.type.value); };
   f.type.addEventListener("change", toggleScript);
   toggleScript();

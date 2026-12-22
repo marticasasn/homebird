@@ -242,6 +242,29 @@ class VideoWeb(unittest.TestCase):
         self.web.api = test_web.API(self.app, self.codes.append)
         return media
 
+    def test_post_shows_its_attached_files(self):
+        media = self.with_studio()
+        self.pair()
+        self.call("/api/studio/clients", "POST", {"name": "Forn"})
+        (media/"a.mp4").write_bytes(b"0123456789")
+        (media/"b.PNG").write_bytes(b"png")
+        (media/"notes.txt").write_bytes(b"no")
+        outside = media.parent/"outside.mp4"
+        outside.write_bytes(b"private")
+        (media/"link.mp4").symlink_to(outside)
+        names = ["a.mp4", "b.PNG", "notes.txt", "gone.mp4", "link.mp4", str(outside)]
+        self.call("/api/studio/posts", "POST", {"client_id": 1, "type": "reel", "media": names})
+        path = "/api/studio/posts/1/media/"
+        self.assertEqual(self.call(path+"0"), b"0123456789")
+        self.assertIn("video/mp4", self.headers)
+        self.assertEqual(self.call(path+"0", status=206, extra="Range: bytes=2-4\r\n"), b"234")
+        self.assertEqual(self.call(path+"1"), b"png")
+        self.assertIn("image/png", self.headers)
+        for index in range(2, 7):
+            self.call(path+str(index), status=404)
+        self.cookie = "homebird=x"
+        self.call(path+"0", status=401)
+
     def test_attachment_survives(self):
         media = self.with_studio()
         self.draft(post=True)

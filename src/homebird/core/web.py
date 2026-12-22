@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..skills.studio import data as clients
 from . import chatgpt_auth, router
-from .db import get_setting
+from .db import get_setting, set_setting
 from .profile_context import with_profile
 from .web_model import Generation, scaled_image
 from .web_quota import WebQuota
@@ -19,6 +19,7 @@ from .web_invoices import invoices
 
 YEAR = 365 * 86400
 MAX_IMAGE = 8 * 1024 * 1024
+ENGINES = ("chatgpt", "claude_cli", "ollama", "openai", "none")
 
 
 class Error(Exception):
@@ -131,6 +132,8 @@ class API(WebQuota):
             return self.app.budget.usage(self.app.cfg.routes[0]["provider"])
         if path == "/api/modules" and method in ("GET", "PATCH"):
             return self.modules(data if method == "PATCH" else None)
+        if path == "/api/engine" and method in ("GET", "PATCH"):
+            return self.engine(data if method == "PATCH" else None)
         if method == "POST" and (match := re.fullmatch(r"/api/threads/([1-9][0-9]*)/retry", path)):
             return self.resume(match[1], event, field(data, "provider", 64))
         module = path.split("/")[2] if path.startswith("/api/") else ""
@@ -162,6 +165,14 @@ class API(WebQuota):
         if path.startswith("/api/approvals"):
             return self.approvals(method, path, data)
         return self.thread_request(method, path, data, event)
+
+    def engine(self, changes=None):
+        """El motor que la persona dice usar: compartido por todos sus aparatos."""
+        if changes is not None:
+            if changes.get("engine") not in ENGINES:
+                raise Error(400)
+            set_setting(self.db, "web_engine", changes["engine"])
+        return {"engine": get_setting(self.db, "web_engine")}
 
     def thread_request(self, method, path, data, event):
         if path == "/api/threads":

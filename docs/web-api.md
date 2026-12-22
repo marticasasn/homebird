@@ -20,6 +20,8 @@ Los errores HTTP devuelven `{"error":400}` con el número correspondiente. En to
 | POST /api/pair/code | `{}` | `{code,expires}` sustituye al código anterior y dura 10 minutos |
 | POST /api/pair | `{code,name?}` | `{id}` y cookie de un año. 403 si inválido, 429 tras cinco intentos por minuto |
 | GET /api/phone | — | Estado del acceso privado con sesión vinculada. Devuelve `{state,restart?,origin?}`. Los estados son `off`, `on` y `check` (revisar Tailscale o la configuración). Ver [iPhone](iphone.md) |
+| GET /api/engine | — | `{engine}`: motor que la persona dice usar, o null. Común a todos sus aparatos; solo adapta la interfaz |
+| PATCH /api/engine | `{engine}`: chatgpt, claude_cli, ollama, openai o none | Igual que GET |
 | GET /api/devices | — | Lista de `{id,name,expires}` de la cuenta |
 | DELETE /api/devices/{id} | — | `{}` revoca el dispositivo |
 | POST /api/chatgpt/login | `{}` | `{state:"login"}` inicia OAuth en el navegador del Mac. 403 desde HTTPS remoto, 409 si hay otra operación |
@@ -64,6 +66,7 @@ Requiere la habilidad studio habilitada (404 si falta). Los cambios explícitos 
 | PATCH /api/studio/posts/{id} | Campos modificados salvo client_id y status | Publicación actualizada en idea o draft |
 | POST /api/studio/week | `{day,client_id?}` | Publicaciones de lunes a domingo para day en formato AAAA-MM-DD |
 | POST /api/studio/gaps | `{days?}` | Clientes sin publicación desde hoy en los próximos 1 a 366 días (7 por defecto) |
+| GET /api/studio/posts/{id}/media/{n} | — | Archivo n (desde 0) de `media`, con Range. Solo imágenes jpg/png/webp y vídeo mp4/mov; 404 si no está en la carpeta de medios |
 | GET /api/studio/posts/{id}/history | — | Lista cronológica de `{status,changed,reason}` |
 | POST /api/studio/posts/{id}/status | `{status,reason?}` | Publicación actualizada. Avanza un paso en idea → draft → ready → client_ok → published. Volver de ready o client_ok a draft exige motivo de hasta 1000 caracteres. published queda cerrado |
 | POST /api/studio/posts/{id}/export | `{}` | Propuesta `{id,hash,skill,action,preview,expires_at}`. Solo se copia al aprobar. 400 si faltan directorios válidos o la vista previa supera 3600 caracteres |
