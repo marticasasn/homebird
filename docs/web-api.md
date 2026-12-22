@@ -19,6 +19,7 @@ Los errores HTTP devuelven `{"error":400}` con el número correspondiente. En to
 | POST /api/open | `{secret}` | `{id}` y cookie de un año. Solo origen local, 403 si caducó (90 s), se usó o se sustituyó |
 | POST /api/pair/code | `{}` | `{code,expires}` sustituye al código anterior y dura 10 minutos |
 | POST /api/pair | `{code,name?}` | `{id}` y cookie de un año. 403 si inválido, 429 tras cinco intentos por minuto |
+| GET /api/phone | — | Estado del acceso privado con sesión vinculada. Devuelve `{state,restart?,origin?}`. Los estados son `off`, `on` y `check` (revisar Tailscale o la configuración). Ver [iPhone](iphone.md) |
 | GET /api/devices | — | Lista de `{id,name,expires}` de la cuenta |
 | DELETE /api/devices/{id} | — | `{}` revoca el dispositivo |
 | POST /api/chatgpt/login | `{}` | `{state:"login"}` inicia OAuth en el navegador del Mac. 403 desde HTTPS remoto, 409 si hay otra operación |

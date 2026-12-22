@@ -16,6 +16,7 @@ in the script. Then it creates the app **Homebird** in the Applications folder o
 and opens it. Homebird starts by itself when you log in. It works while the Mac is on and awake.
 
 In Settings, sign in with your ChatGPT account.
+For private access from your phone, see the [iPhone guide](iphone.md).
 
 ## Your files
 

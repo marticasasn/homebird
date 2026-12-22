@@ -63,7 +63,15 @@ if [ "$(cat "$ROOT/runtime/stamp" 2>/dev/null || true)" != "$STAMP" ]; then
   echo "$STAMP" > "$TMP/runtime/stamp"
 fi
 
-mkdir "$TMP/app"
+mkdir -p "$TMP/app/bin"
+cat > "$TMP/app/bin/homebird" <<'EOF'
+#!/bin/bash
+set -eu
+export HOMEBIRD_HOME="$(cd "$(dirname "$0")/../.." && pwd)"
+export PYTHONPATH="$HOMEBIRD_HOME/app"
+exec "$HOMEBIRD_HOME/runtime/python/bin/python3" -P -m homebird "$@"
+EOF
+chmod 755 "$TMP/app/bin/homebird"
 cp -R "$SRC/src/homebird" "$TMP/app/homebird"
 cp "$SRC/LICENSE" "$SRC/NOTICE" "$TMP/app/"
 NEW="$ROOT/runtime"

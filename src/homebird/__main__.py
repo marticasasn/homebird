@@ -11,6 +11,9 @@ from .core.app import App
 
 
 def main():
+    if sys.argv[1:2] == ["phone"]:
+        from .core.phone import cli
+        return cli(sys.argv[2:])
     if sys.argv[1:2] == ["video"]:
         from .core.video import cli
         return cli(sys.argv[2:])

@@ -23,11 +23,13 @@ export async function render(view, args, ctx) {
   let alive = true;
   const chat = h("section", { class: "card" }, skeleton(2));
   const usage = usageBox();
+  const phone = h("section", { class: "card" }, skeleton(2));
   const devs = h("section", { class: "card" }, skeleton(2));
   fill(view, h("header", { class: "page-head" }, h("h1", { text: t("settings.title") })),
-    h("div", { class: "stack" }, use(ctx), engineCard(ctx), usage, chat, devs, look()));
+    h("div", { class: "stack" }, use(ctx), engineCard(ctx), usage, chat, phone, devs, look()));
   if (caps.engine() === "chatgpt") drawChat(chat, () => alive); else chat.remove();
-  drawDevices(devs, ctx);
+  const info = drawPhone(phone);
+  drawDevices(devs, ctx, info);
   return () => { alive = false; };
 }
 
@@ -109,7 +111,20 @@ async function drawChat(box, alive) {
   } catch { fill(box, h("p", { text: t("err.offline_server.text") })); }
 }
 
-async function drawDevices(box, ctx) {
+async function drawPhone(box) {
+  const info = await get("phone").catch(() => ({ state: "check" }));
+  const command = '~/Library/Application\\ Support/Homebird/app/bin/homebird phone ';
+  const value = info.origin || command + (info.state === "off" ? "on" : "status");
+  fill(box, h("h2", { text: "iPhone" }),
+    h("p", { text: t(`phone.${info.state}`) }),
+    info.restart ? h("p", { class: "hint", text: t("phone.restart") }) : null,
+    h("code", { class: "cmd", text: value }),
+    button(t("common.copy"), { kind: "quiet", onclick: () => copyText(value) }, "copy"),
+    h("p", { class: "muted", text: t("phone.steps") }));
+  return info.origin;
+}
+
+async function drawDevices(box, ctx, info) {
   const load = async () => {
     let list = [];
     try { list = await get("devices"); } catch { return; }
@@ -121,18 +136,18 @@ async function drawDevices(box, ctx) {
         d.id === ctx.device ? null : button(t("settings.revoke"), { kind: "quiet", onclick: () => confirmSheet(
           t("settings.revoke_title", { name: d.name }), t("settings.revoke_text"), t("settings.revoke"),
           async () => { await del(`devices/${d.id}`); toast(t("settings.revoked")); load(); }, "danger") })))),
-      button(t("settings.add_phone"), { kind: "primary", onclick: () => addPhone() }, "phone"));
+      button(t("settings.add_phone"), { kind: "primary", onclick: async () => addPhone(await info) }, "phone"));
   };
   load();
 }
 
-async function addPhone() {
+async function addPhone(origin) {
   let info;
   try { info = await post("pair/code"); } catch { return toast(t("err.other.title")); }
   const left = h("p", { class: "hint" });
   const body = h("div", { class: "pairbox" }, h("p", { text: t("settings.pair_text") }),
     h("div", { class: "code", text: `${info.code.slice(0, 5)} ${info.code.slice(5)}` }), left,
-    h("p", { class: "hint", text: t("settings.pair_where", { where: location.host }) }));
+    h("p", { class: "hint", text: t("settings.pair_where", { where: origin || location.host }) }));
   const tick = () => {
     const s = Math.max(0, Math.round(info.expires - Date.now() / 1000));
     left.textContent = t("settings.pair_left", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });

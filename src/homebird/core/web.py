@@ -144,6 +144,12 @@ class API(WebQuota):
             return invoices(self, method, path.removeprefix("/api/invoices/"), data, event)
         if path.startswith("/api/studio/"):
             return studio(self, method, path.removeprefix("/api/studio/"), data, event)
+        if path == "/api/phone" and method == "GET":
+            from .phone import status
+            def check_phone(dispatch):
+                info = status(self.app.cfg.web)
+                dispatch(lambda: info)
+            return check_phone
         if path == "/api/devices" and method == "GET":
             return self.rows("SELECT id,name,expires FROM devices WHERE expires>? AND owner=?",
                              self.now(), self.owner)

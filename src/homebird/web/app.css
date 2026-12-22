@@ -156,7 +156,7 @@ input[aria-invalid=true] { border-color: var(--bad-t); }
 .chip.pick { cursor: pointer; min-height: var(--area-tactil); }
 .chip.pick[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px; background: var(--fill); border-radius: var(--r-md); }
-.seg button { border: 0; background: transparent; min-height: 38px; padding: 0 var(--e3); border-radius: var(--r-sm); font-weight: 700; cursor: pointer; color: var(--t2); display: inline-flex; align-items: center; gap: var(--e2); }
+.seg button { border: 0; background: transparent; min-height: var(--area-tactil); padding: 0 var(--e3); border-radius: var(--r-sm); font-weight: 700; cursor: pointer; color: var(--t2); display: inline-flex; align-items: center; gap: var(--e2); }
 .seg button[aria-pressed=true] { background: var(--card); color: var(--t1); box-shadow: var(--sombra-1); }
 
 /* Empty, skeleton, errors, notes */
@@ -251,7 +251,7 @@ dialog.sheet::backdrop { background: var(--scrim); }
 .msg.user img { display: block; max-width: 100%; max-height: 240px; border-radius: var(--r-md); margin-bottom: var(--e2); }
 .msg.assistant { align-self: flex-start; }
 .msg-tools { display: flex; flex-wrap: wrap; gap: var(--e1); margin-top: var(--e1); margin-left: calc(-1 * var(--e2)); }
-.msg-tools .btn { min-height: 36px; font-weight: 600; color: var(--t2); background: transparent; padding: 0 var(--e2); }
+.msg-tools .btn { min-height: var(--area-tactil); font-weight: 600; color: var(--t2); background: transparent; padding: 0 var(--e2); }
 .msg-tools .btn:hover { background: var(--fill); color: var(--t1); }
 .interrupted { color: var(--t2); font-size: var(--tipus-min); font-style: italic; margin-top: var(--e1); }
 .thinking { color: var(--t2); background: linear-gradient(90deg, var(--t2) 40%, var(--t1) 50%, var(--t2) 60%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.6s linear infinite; font-weight: 700; }
@@ -489,3 +489,13 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .view > .page-head + *, .view > .notice + *, .view > .shortnote + * { margin-top: 0; }
 .view > .seg + .row { margin-top: var(--e4); }
 .view > .shortnote + .seg { margin-top: 0; }
+
+@media (max-width: 899px) {
+  .shell, .entry { min-height: calc(100dvh - var(--safe-t)); }
+  .entry { padding-bottom: calc(var(--e6) + var(--safe-b)); }
+  .chat-shell, .convo { height: calc(100dvh - var(--safe-t)); }
+  .sheet-foot, .page-head { flex-wrap: wrap; }
+  .plain li, .pairbox, .cmd, .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  button, .toast-action, .btn, summary, input[type=range] { min-height: var(--area-tactil); min-width: var(--area-tactil); }
+  input:not(.sr), select, textarea { min-width: 0; font-size: max(16px, 1rem); }
+}

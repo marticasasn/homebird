@@ -74,6 +74,12 @@ class WebTests(unittest.TestCase):
         self.assertIn("HttpOnly", self.headers)
         return result["id"]
 
+    def test_phone_requires_pairing(self):
+        self.call("/api/phone", status=401)
+        self.pair()
+        with patch("homebird.core.phone.status", return_value={"state": "off"}):
+            self.assertEqual(self.call("/api/phone"), {"state": "off"})
+
     def test_device(self):
         self.call("/api/tasks", status=401)
         device = self.pair()
