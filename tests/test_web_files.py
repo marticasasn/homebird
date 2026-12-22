@@ -46,6 +46,20 @@ class Files(Base):
         for path in ("/../pyproject.toml", "/js/main.js?x=1", "/index.html", "/js/screens/nope.js"):
             self.call(path, status=404)
 
+    def test_wide_layouts_are_not_flattened_by_the_single_column_rule(self):
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        shared = re.search(r"([^{}]*\.errbox)\s*\{\s*grid-template-columns", css)
+        self.assertTrue(shared)
+        for name in (".today-grid", ".week", ".editor"):
+            self.assertNotIn(name + ",", shared.group(1) + ",", name)
+            self.assertRegex(css, r"@media \(max-width: [\d.]+px\) \{[^}]*" + re.escape(name) + r"[^{}]*\{ grid-template-columns")
+
+    def test_video_hint_names_the_calendar_when_there_is_no_post_to_pick(self):
+        source = (JS / "screens/video.js").read_text(encoding="utf-8")
+        self.assertIn("video.attach.no_posts", source)
+        for lang, table in tables().items():
+            self.assertIn("video.attach.no_posts", table, lang)
+
     def test_page_has_no_inline_code_or_style(self):
         page = (WEB / "index.html").read_text(encoding="utf-8")
         self.assertNotRegex(page, r"<script(?![^>]*\bsrc=)")

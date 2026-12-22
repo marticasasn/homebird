@@ -288,7 +288,7 @@ function result(p, o) {
     : null;
   return h("section", { class: "card stack vmedia" }, h("h2", { text: t("video.done") }), video,
     h("div", { class: "row" }, h("a", { class: "btn primary", href: `/api/video/${p.id}/download`, download: "video.mp4" }, icon("download", 18), h("span", { text: t("video.download") })), attach),
-    p.post_id ? null : h("p", { class: "hint", text: t("video.attach.no_post") }));
+    p.post_id || !caps.studio() ? null : h("p", { class: "hint", text: t(o.posts.some((x) => ["idea", "draft"].includes(x.status)) ? "video.attach.no_post" : "video.attach.no_posts") }));
 }
 
 function editor(p, o) {

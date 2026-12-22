@@ -339,8 +339,11 @@ dialog.sheet::backdrop { background: var(--scrim); }
 .hint.bad { color: var(--bad-t); }
 .card > .section-head:first-child { margin-top: 0; }
 /* Single-column grids must be allowed to shrink below their content (long titles ellipsize) */
-.field, .empty, .skeleton, .entry-card, .steps, .guide, .guide-body, .today-grid, .approval, .week, .editor, .proposals,
+.field, .empty, .skeleton, .entry-card, .steps, .guide, .guide-body, .approval, .proposals,
 .proposal, .status-card, .history, .pairbox, .errbox { grid-template-columns: minmax(0, 1fr); }
+/* These three have wider layouts from 900/1100 px up; the rule above must not come after those and flatten them */
+@media (max-width: 899.98px) { .today-grid, .week { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1099.98px) { .editor { grid-template-columns: minmax(0, 1fr); } }
 .guide-body { justify-items: start; }
 .cmd { display: block; margin-top: var(--e3); padding: var(--e3) var(--e4); border-radius: var(--r-md); background: var(--ink-bg, var(--fill));
   font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 1rem; font-weight: 700; user-select: all; }
